@@ -17,7 +17,8 @@ file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
   ${CMAKE_CURRENT_SOURCE_DIR}/pools/*.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/systems/*.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/spatial/*.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/content/*.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/content/*.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/stress/*.cpp)
 add_library(orbitfall_core STATIC ${CORE_SOURCES})
 target_include_directories(orbitfall_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(orbitfall_core PUBLIC ORBITFALL_CONTENT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../content")
@@ -39,6 +40,8 @@ file(GLOB BENCH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/bench/*.cp
 if(BENCH_SOURCES)
   add_executable(core_bench ${BENCH_SOURCES})
   target_link_libraries(core_bench PRIVATE orbitfall_core)
+  # M3.1: the budget file the bench compares against (and rewrites with --update-baseline).
+  target_compile_definitions(core_bench PRIVATE ORBITFALL_BENCH_BASELINE="${CMAKE_CURRENT_SOURCE_DIR}/bench/baseline.json")
 endif()
 
 # Headless bot runner (M2.9): N seeded runs per bot, results as CSV.

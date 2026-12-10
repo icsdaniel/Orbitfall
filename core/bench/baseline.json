@@ -1,0 +1,8 @@
+{
+  "tolerance": 0.10,
+  "note": "ms = sim ms per tick (mean of each tick's best over the repetitions), on the machine that recorded it. Locally core_bench fails when a scenario is over baseline x (1 + tolerance); CI compares the PR with its base on one runner instead (tools/bench/compare.sh). Re-record with ./build/core_bench --update-baseline (Release build) and say why in the PR.",
+  "scenarios": {
+    "late-wave": {"ms": 0.586, "enemies": 1000, "projectiles": 2, "falling": 40},
+    "big-swarm": {"ms": 1.191, "enemies": 3000, "projectiles": 1, "falling": 0}
+  }
+}

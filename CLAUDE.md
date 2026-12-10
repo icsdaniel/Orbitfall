@@ -8,7 +8,8 @@ Godot 4 (version pinned in `project.godot` and CI). Simulation core in C++ (`cor
 ## Commands
 - `scons -C gdextension` — build the extension (debug); `scons -C gdextension target=template_release` for release
 - `cmake -S core -B build && cmake --build build && ./build/core_tests` — core unit, determinism and content tests (no Godot needed)
-- `./build/core_bench` — perf scenarios vs `core/bench/baseline.json`
+- `./build/core_bench` — perf scenarios vs `core/bench/baseline.json` (`--systems` for the per-system split; Release build). CI gates on `tools/bench/compare.sh` (PR vs base on one runner)
+- `godot --path . -- --stress=late-wave` — in-engine stress scene (web: `?stress=`)
 - `godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://game/tests --ignoreHeadlessMode -c` — Godot tests
 - `xvfb-run godot --path . -- --screenshot-bands out/` — screenshots of the four zoom bands
 - `godot --headless --export-debug "Android" build/game.apk` (and "Linux", "Windows") — exports

@@ -14,6 +14,9 @@ extends Node2D
 ## --planet=small|medium|large skips it (screenshots, bots), and so do --play and --demo.
 ## M2.10: --waves=ID runs that wave set (e.g. m2_storm, the meteor-storm demo; on
 ## the web build also ?waves=ID); it skips the picker and plays on the set's planet.
+## M3.1: --stress=NAME (web: ?stress=NAME) runs a core_bench load instead of a game
+## (late-wave, big-swarm) in the Orbit view with the
+## debug overlay open: the in-engine stress scene.
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -83,6 +86,7 @@ var _planet_arg: String = ""
 ## M2.4: the debug overlay's wave set button cycles it (e.g. "trial_bulwark").
 var wave_set: int = 0
 var _waves_arg: String = ""
+var _stress_arg: String = ""  # M3.1
 var _demo_shield_bearing: float = NAN
 
 
@@ -97,6 +101,7 @@ func _ready() -> void:
 	if _planet_arg != "" or _play != "" or _demo:
 		planet_picker_enabled = false
 	_resolve_wave_set()  # M2.10
+	_resolve_stress()  # M3.1
 	_start_run(run_seed)
 	var start_band: String = _start_band if _start_band != "" else config.text("bands", "startBand", "surface")
 	bands.snap_to(BandController.Band.ORBIT if start_band == "orbit" else BandController.Band.SURFACE)
@@ -115,7 +120,7 @@ func _ready() -> void:
 	if _select_arg >= 0:
 		planet_view.sync()
 		_select_site(_select_arg)  # M2.1: a site, so slot + N selects the elevated ring
-	if _debug_arg:
+	if _debug_arg or _stress_arg != "":
 		hud.set_debug_visible(true)
 	_open_planet_picker()
 
@@ -329,7 +334,9 @@ func _build_scene() -> void:
 
 func _start_run(new_seed: int) -> void:
 	run_seed = new_seed
-	if planet_id != "":
+	if _stress_arg != "" and sim.start_stress(_stress_arg, run_seed):  # M3.1
+		pass
+	elif planet_id != "":
 		sim.new_run(run_seed, wave_set, planet_id)  # M2.8
 	else:
 		sim.new_run(run_seed, wave_set)  # M2.10: wave_set 0 unless --waves=
@@ -761,6 +768,8 @@ func _parse_args() -> void:
 			_debug_arg = true
 		elif arg.begins_with("--seed="):
 			run_seed = arg.get_slice("=", 1).to_int()
+		elif arg.begins_with("--stress="):  # M3.1: core_bench load
+			_stress_arg = arg.get_slice("=", 1)
 		elif arg.begins_with("--waves="):  # M2.10: wave set id
 			_waves_arg = arg.get_slice("=", 1)
 		elif arg.begins_with("--planet="):  # M2.8: skip the picker
@@ -789,6 +798,28 @@ func _parse_args() -> void:
 			i += 1
 			_screenshot_path = args[i]
 		i += 1
+
+
+## M3.1: --stress=NAME or, on the web, ?stress=NAME. Needs the real SimServer;
+## an unknown name (or the mock) falls back to a normal run.
+func _resolve_stress() -> void:
+	if _stress_arg == "" and OS.has_feature("web"):
+		var query: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('stress') || ''")
+		_stress_arg = str(query) if query != null else ""
+	if _stress_arg == "":
+		return
+	if not sim.has_method(&"start_stress"):
+		push_warning("--stress needs the GDExtension SimServer; playing a normal run")
+		_stress_arg = ""
+		return
+	var names: PackedStringArray = sim.get_stress_scenarios()
+	if not names.has(_stress_arg):
+		push_warning("unknown stress scenario '%s' (have %s)" % [_stress_arg, ", ".join(names)])
+		_stress_arg = ""
+		return
+	planet_picker_enabled = false
+	if _start_band == "":
+		_start_band = "orbit"
 
 
 ## M2.10: picks the wave set from --waves=ID or, on the web, ?waves=ID. A chosen

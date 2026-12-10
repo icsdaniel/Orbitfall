@@ -121,6 +121,8 @@ struct RunResult {
   float hpDestroyed = 0.0f;
   uint32_t focusPoints = 0;
   uint64_t hash = 0;
+  // M3.1: most entities alive at once over the run (sizes the stress scenarios).
+  uint32_t peakEnemies = 0, peakProjectiles = 0, peakFalling = 0;
   // Per enemy definition (index into ContentDB::enemies), all lanes.
   std::vector<uint32_t> leaksByEnemy;
   std::vector<float> leakDamageByEnemy;

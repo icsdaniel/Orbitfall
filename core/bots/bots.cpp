@@ -1176,6 +1176,9 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
       if (current < r.waves.size()) r.waves[current].seconds += w.dt;
     }
     sim.step();
+    if (w.enemies.count > r.peakEnemies) r.peakEnemies = w.enemies.count;  // M3.1
+    if (w.projectiles.count > r.peakProjectiles) r.peakProjectiles = w.projectiles.count;
+    if (w.falling.count > r.peakFalling) r.peakFalling = w.falling.count;
     for (const Event& e : w.events.items) {
       const bool enemyOk = e.a >= 0 && static_cast<size_t>(e.a) < db.enemies.size();
       switch (e.type) {

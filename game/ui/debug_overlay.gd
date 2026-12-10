@@ -94,6 +94,13 @@ func build_text() -> String:
 		"weak-point hits %d   body hits %d" % [
 			int(stats.get("weak_hits", 0)), int(stats.get("body_hits", 0))],
 	])
+	# M3.1 stress scene: which load, and the frame cost next to the sim's.
+	var stress: String = str(stats.get("stress", ""))
+	if stress != "":
+		lines.insert(1, "STRESS %s   frame %.1f ms   process %.1f ms   falling %d" % [
+			stress, 1000.0 / maxf(1.0, Engine.get_frames_per_second()),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			int(stats.get("falling", 0))])
 	return "\n".join(lines)
 
 

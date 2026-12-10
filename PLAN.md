@@ -345,6 +345,8 @@ Content: Gatling, Cannon, Solar Panel, Drifter, Dart, Eclipser. **Two lanes** at
 
 ### M3: Scale (goal: it keeps feeling good when the screen fills)
 
+> **Cut (Daniele, 2026-12-10, DECISIONS Q5b):** the 100k+ loads will never happen. Only M3.1 is built, with scenarios sized from real waves (`late-wave`, `big-swarm`); M3.2–M3.7 are dropped. M4 follows M3.1.
+
 | ID | Task | Deps | Acceptance criteria |
 |---|---|---|---|
 | M3.1 | `core/bench` harness, CI budget check, stress scenarios `100k-enemies`, `500k-projectiles`, `mixed-late-game`, in-engine stress scene | M2.9 | Baselines recorded; CI fails on >10% regression |
