@@ -38,6 +38,7 @@
 #include "content/content.h"
 #include "sim/sim.h"
 #include "snapshot.h"
+#include "stress/stress.h"
 
 namespace godot {
 
@@ -256,6 +257,13 @@ class SimServer : public Node {
   // Tests and demos before M1: from the next new_run, a debug system emits one
   // event per tick and flies a few enemies and a projectile in straight lines.
   void set_debug_scenario(bool on);
+  // M3.1 in-engine stress scene: a sandbox world held at one of the core_bench
+  // loads (core/stress) instead of a game run; false (and an error) when the
+  // name is unknown or no content is loaded. Stress runs forward no events and
+  // keep no replay log. get_debug_stats() carries "stress" (the name, "" in a
+  // normal run). new_run ends it.
+  bool start_stress(const String& name, int64_t seed);
+  PackedStringArray get_stress_scenarios() const;
 
  protected:
   static void _bind_methods();
@@ -284,6 +292,7 @@ class SimServer : public Node {
   uint32_t seed_ = 1;
   bool threadedWanted_ = false;
   bool debugScenario_ = false;
+  String stressName_;  // M3.1: "" outside a stress run
   bool autoAdvance_ = false;  // _process ticks only after the first new_run
   double accumulator_ = 0.0;
   float alpha_ = 1.0f;
@@ -301,6 +310,9 @@ class SimServer : public Node {
   std::unique_ptr<orbitfall::Sim> sim_;
   orbitfall_binding::RunStatics statics_;
   orbitfall_binding::Snapshot* back_ = &buffers_[2];
+  // M3.1: set while a stress scenario runs (top-up between ticks).
+  orbitfall::StressState stress_;
+  bool stressActive_ = false;
 
   // --- shared, guarded by mutex_ ---
   mutable std::mutex mutex_;

@@ -13,7 +13,7 @@ if ARGUMENTS.get("platform") == "web":
     ARGUMENTS.setdefault("threads", "no")
 env = SConscript(os.path.join(godot_cpp, "SConstruct"))
 env.Append(CPPPATH=["src/", "../core/"])
-core_dirs = ["sim", "pools", "systems", "spatial", "content"]
+core_dirs = ["sim", "pools", "systems", "spatial", "content", "stress"]
 sources = Glob("src/*.cpp")
 for d in core_dirs:
     for root, _, files in os.walk(os.path.join("..", "core", d)):

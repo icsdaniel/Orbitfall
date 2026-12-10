@@ -231,6 +231,8 @@ void SimServer::_bind_methods() {
 
   ClassDB::bind_method(D_METHOD("set_palette", "colors"), &SimServer::set_palette);
   ClassDB::bind_method(D_METHOD("set_debug_scenario", "on"), &SimServer::set_debug_scenario);
+  ClassDB::bind_method(D_METHOD("start_stress", "name", "seed"), &SimServer::start_stress, DEFVAL(1));  // M3.1
+  ClassDB::bind_method(D_METHOD("get_stress_scenarios"), &SimServer::get_stress_scenarios);
 }
 
 String SimServer::core_version() const { return String(orbitfall::core_version()); }
@@ -279,6 +281,8 @@ PackedStringArray SimServer::load_content(const String& dir) {
   // server goes back to an empty world until new_run builds one from the new content.
   stop_thread();
   sim_ = std::make_unique<orbitfall::Sim>(orbitfall::SimConfig());
+  stressActive_ = false;  // M3.1: the stress state points into the old content
+  stressName_ = String();
   content_ = std::move(db);
   contentLoaded_ = true;
   autoAdvance_ = false;
@@ -343,6 +347,8 @@ void SimServer::new_run(int64_t seed, int64_t wave_set, const String& planet_id)
     }
   }
   stop_thread();
+  stressActive_ = false;  // M3.1
+  stressName_ = String();
   // The same fold as core's content-aware initWorld, so the logged seed replays.
   const uint64_t wide = static_cast<uint64_t>(seed);
   seed_ = static_cast<uint32_t>(wide ^ (wide >> 32));
@@ -429,6 +435,7 @@ void SimServer::schedule(uint32_t ticks, bool wait) {
 void SimServer::run_to(uint32_t target) {
   using Clock = std::chrono::steady_clock;
   while (sim_->tick() < target) {
+    if (stressActive_) orbitfall::stressTopUp(sim_->world(), stress_);  // M3.1, untimed
     const Clock::time_point t0 = Clock::now();
     sim_->step();
     orbitfall::World& world = sim_->world();
@@ -438,7 +445,7 @@ void SimServer::run_to(uint32_t target) {
       std::lock_guard<std::mutex> lock(mutex_);
       std::swap(back_, ready_);
       readyFresh_ = true;
-      events_.insert(events_.end(), world.events.items.begin(), world.events.items.end());
+      if (!stressActive_) events_.insert(events_.end(), world.events.items.begin(), world.events.items.end());
       doneTick_ = world.tick;
       msPerTick_ = msPerTick_ <= 0.0f ? ms : msPerTick_ * 0.9f + ms * 0.1f;
     }
@@ -744,6 +751,33 @@ void SimServer::set_palette(const Dictionary& colors) {
 }
 
 void SimServer::set_debug_scenario(bool on) { debugScenario_ = on; }
+
+// M3.1: the core_bench loads in the engine (see core/stress/stress.h).
+bool SimServer::start_stress(const String& name, int64_t seed) {
+  ERR_FAIL_COND_V_MSG(!contentLoaded_, false, "SimServer.start_stress: load_content first");
+  const orbitfall::StressSpec* spec = orbitfall::findStressSpec(name.utf8().get_data());
+  ERR_FAIL_NULL_V_MSG(spec, false, String("SimServer.start_stress: unknown scenario '") + name + "'");
+  stop_thread();
+  const uint64_t wide = static_cast<uint64_t>(seed);
+  seed_ = static_cast<uint32_t>(wide ^ (wide >> 32));
+  waveSet_ = 0;
+  planet_ = orbitfall::kNoIndex;
+  sim_ = std::make_unique<orbitfall::Sim>(orbitfall::stressConfig(*spec, content_, seed_));
+  orbitfall::stressSetup(sim_->world(), stress_, *spec, content_, seed_);
+  stressActive_ = true;
+  stressName_ = name;
+  rebuild_statics();
+  reset_run_state();
+  autoAdvance_ = true;
+  if (threadedWanted_) start_thread();
+  return true;
+}
+
+PackedStringArray SimServer::get_stress_scenarios() const {
+  PackedStringArray out;
+  for (uint32_t i = 0; i < orbitfall::kStressSpecCount; ++i) out.push_back(String(orbitfall::kStressSpecs[i].name));
+  return out;
+}
 
 TypedArray<Dictionary> SimServer::get_building_defs() const {
   TypedArray<Dictionary> out;
@@ -1410,6 +1444,7 @@ Dictionary SimServer::get_debug_stats() const {
   d["seed"] = static_cast<int64_t>(seed_);
   d["weak_hits"] = static_cast<int64_t>(curr_->weakPointHits);  // M2.4
   d["body_hits"] = static_cast<int64_t>(curr_->bodyHits);       // M2.4
+  d["stress"] = stressName_;                                     // M3.1
   return d;
 }
 

@@ -19,6 +19,36 @@ jobs:
       - name: Run core tests
         run: ./build/core_tests
 
+  # M3.1: perf budget. Builds core_bench (Release) for this commit and for the
+  # one it is compared with (the PR's base, or the previous main commit), runs
+  # them interleaved on this runner and fails when a scenario is > 10% slower.
+  bench:
+    name: Bench budget (core_bench)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build head
+        run: cmake -S core -B build-head -DCMAKE_BUILD_TYPE=Release && cmake --build build-head -j4 --target core_bench
+      - name: Build base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git worktree add --detach ../base "$BASE_SHA"
+            (cmake -S ../base/core -B build-base -DCMAKE_BUILD_TYPE=Release && cmake --build build-base -j4 --target core_bench) || echo "base does not build core_bench: reporting head only"
+          else
+            echo "no base commit: reporting head only"
+          fi
+      - name: Compare (best of 2 interleaved rounds)
+        run: tools/bench/compare.sh build-base/core_bench build-head/core_bench 2 bench-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-bench
+          path: bench-out
+
   godot:
     name: Extension + Godot tests
     runs-on: ubuntu-24.04
