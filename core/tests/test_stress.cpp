@@ -40,12 +40,11 @@ uint64_t runStress(const StressSpec& spec, uint32_t ticks) {
 
 }  // namespace
 
-TEST_CASE("stress: the three PLAN scenarios exist by name") {
-  REQUIRE(kStressSpecCount == 3);
-  CHECK(findStressSpec("100k-enemies") != nullptr);
-  CHECK(findStressSpec("500k-projectiles") != nullptr);
-  CHECK(findStressSpec("mixed-late-game") != nullptr);
-  CHECK(findStressSpec("100k") == nullptr);
+TEST_CASE("stress: the scenarios exist by name") {
+  REQUIRE(kStressSpecCount == 2);
+  CHECK(findStressSpec("late-wave") != nullptr);
+  CHECK(findStressSpec("big-swarm") != nullptr);
+  CHECK(findStressSpec("late") == nullptr);
   CHECK(findStressSpec("") == nullptr);
   CHECK(findStressSpec(nullptr) == nullptr);
 }
@@ -83,7 +82,7 @@ TEST_CASE("stress: every scenario reaches and holds its load") {
 }
 
 TEST_CASE("stress: a stress run is deterministic") {
-  const StressSpec* spec = findStressSpec("mixed-late-game");
+  const StressSpec* spec = findStressSpec("late-wave");
   REQUIRE(spec != nullptr);
-  CHECK(runStress(*spec, 6) == runStress(*spec, 6));
+  CHECK(runStress(*spec, 60) == runStress(*spec, 60));
 }

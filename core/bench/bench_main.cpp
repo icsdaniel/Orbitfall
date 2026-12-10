@@ -1,7 +1,7 @@
 // core_bench: perf checks for the sim core (M3.1).
 //
 //   ./build/core_bench                      run everything, compare with baseline.json
-//   ./build/core_bench --only 100k-enemies  one scenario
+//   ./build/core_bench --only late-wave     one scenario
 //   ./build/core_bench --systems            per-system breakdown
 //   ./build/core_bench --update-baseline    record the current numbers as the baseline
 //   ./build/core_bench --json out.json      machine-readable results (CI artifact)
@@ -56,8 +56,8 @@ struct Options {
   bool update = false;
   bool systems = false;
   int reps = 7;
-  int warmup = 15;
-  int ticks = 40;
+  int warmup = 30;
+  int ticks = 300;
   double tolerance = -1.0;  // < 0: the baseline's own (default 0.10)
 };
 

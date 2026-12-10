@@ -1,7 +1,8 @@
 #pragma once
-// M3.1 stress scenarios (PLAN §6): `100k-enemies`, `500k-projectiles`,
-// `mixed-late-game`. Shared by core_bench (timed) and the binding's
-// SimServer.start_stress (the in-engine stress scene).
+// M3.1 stress scenarios: `late-wave` and `big-swarm`, sized from the busiest
+// moments of the shipped wave sets with headroom (Daniele, 2026-12-10: the
+// PLAN's 100k+ loads will never happen in this game). Shared by core_bench
+// (timed) and the binding's SimServer.start_stress (the in-engine stress scene).
 //
 // A scenario is a sandbox world on the loaded content held at a steady load:
 // `stressTopUp`, called between ticks, refills the pools to their target

@@ -26,6 +26,7 @@
 | Q4 | **Time** | Sim frozen between waves; during a wave time runs at `surfaceTimeScale` (0.75) while in the Surface band, eased over 0.3 s | Daniele, 2026-10-25 |
 | Q6 | **Win / lose** | Win: destroy all enemy planets, then optional endless (M1: survive the last wave). Lose: planet HP 0 | Daniele, 2026-10-25 |
 | Q5 | **The feeling of millions is enough** | Swarm clouds and simulation LOD; a player must name the biggest threat within 2 seconds | Daniele, 2026-10-25 |
+| Q5b | **No 100k+ scale** | The 100k+ / 150k-at-60-fps loads "will never happen". Stress tests are sized from real waves (bots: ≤ 319 enemies, 26 shots, 23 falling objects today) with headroom: `late-wave` 1k, `big-swarm` 3k. M3 is cut to M3.1; M3.2–M3.7 (projectile and cluster LOD, render pass, threading, Android perf, readability at 100k) are dropped, and late-game density targets in PLAN/BRIEF no longer apply | Daniele, 2026-12-10 |
 | G1/G2 | **Day/night side; planets as characters** | The sun beam; home planets whose size sets rotation speed, HP, slots and lit fraction (M2) | Daniele, 2026-10-25 |
 | Q33 | **Explore bent aim and focus fire** | Some turrets fire at a fixed angle off their slot normal; several towers can combine into focused fire (M2). The form of the bend is open, see §2 | Daniele, 2026-10-27 |
 | Q26 | **Sun Lens is a turret, not a weapon** | Continuous beam, damage × (0.2 + 0.8 × channel). Player weapons: Slingshot, Target Missiles, Orbital Gun | Daniele, 2026-10-26 |

@@ -15,7 +15,7 @@ extends Node2D
 ## M2.10: --waves=ID runs that wave set (e.g. m2_storm, the meteor-storm demo; on
 ## the web build also ?waves=ID); it skips the picker and plays on the set's planet.
 ## M3.1: --stress=NAME (web: ?stress=NAME) runs a core_bench load instead of a game
-## (100k-enemies, 500k-projectiles, mixed-late-game) in the Orbit view with the
+## (late-wave, big-swarm) in the Orbit view with the
 ## debug overlay open: the in-engine stress scene.
 
 const PHASE_INTERMISSION: int = 0

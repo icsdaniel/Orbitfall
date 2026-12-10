@@ -10,11 +10,13 @@
 
 namespace orbitfall {
 
+// Sized from what the shipped wave sets really reach (bots over every wave
+// set, 2026-12-10: at most 319 enemies, 26 shots and 23 falling objects alive
+// at once, on m2_swarm and m2_storm), with headroom for later content.
 const StressSpec kStressSpecs[] = {
-    {"100k-enemies", "100k lane enemies, every site built, tower fire", 100000, 0, 0, 0, true, true},
-    {"500k-projectiles", "500k shots in flight through 5k enemies, no buildings", 5000, 500000, 0, 0, false, false},
-    {"mixed-late-game", "50k mixed enemies (+ Eclipsers, Bombers), 150k shots, 400 falling, every site built",
-     50000, 150000, 400, 24, true, true},
+    {"late-wave", "1,000 mixed enemies (+ Eclipsers, Bombers), 40 falling, every site built", 1000, 0, 40, 6, true,
+     true},
+    {"big-swarm", "3,000 drifters (10x today's biggest swarm), every site built", 3000, 0, 0, 0, true, false},
 };
 const uint32_t kStressSpecCount = sizeof(kStressSpecs) / sizeof(kStressSpecs[0]);
 
