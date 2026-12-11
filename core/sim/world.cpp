@@ -4,6 +4,7 @@
 #include "sim/mathx.h"
 #include "systems/sectors.h"
 #include "systems/sun.h"
+#include "systems/waves.h"
 
 namespace orbitfall {
 namespace {
@@ -56,10 +57,11 @@ void initWorld(World& world, const SimConfig& config) {
   }
   world.sunBearing = world.sun ? wrapTau(world.sun->start) : 0.0f;
   world.lightMult = 1.0f;
+  rollWaveSpawns(world, config.seed);  // M4.3: from its own seeded stream, not world.rng
   size_t maxSpawns = 0;
   if (world.waveSet != nullptr) {
-    for (const WaveDef& wave : world.waveSet->waves) {
-      if (wave.spawns.size() > maxSpawns) maxSpawns = wave.spawns.size();
+    for (size_t w = 0; w < world.waveSet->waves.size(); ++w) {
+      if (world.waveSpawns(w).size() > maxSpawns) maxSpawns = world.waveSpawns(w).size();
     }
     if (!world.waveSet->waves.empty()) world.lightMult = world.waveSet->waves[0].lightMult;
   }
@@ -223,6 +225,14 @@ uint64_t hashWorld(const World& world) {
     h.add(p.hp);
     h.add(p.shield);
     h.add(p.alive);
+    h.add(p.scoutedThrough);  // M4.3
+  }
+  if (world.rolledFromTables) {  // M4.3: only runs with planet budgets, so other runs keep their hashes
+    for (const SpawnDef& sp : world.rolledSpawns) {
+      h.add(sp.lane);
+      h.add(sp.enemy);
+      h.add(sp.count);
+    }
   }
   // M4.4: hashed only once a shell has flown or the waves have looped, so
   // older runs keep their hashes.

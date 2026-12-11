@@ -6,6 +6,10 @@
   "dim": 0.85,
   "reward": 150,
   "radius": 170,
-  "favors": ["drifter_green", "dart"],
+  "spawnTable": [
+    { "enemy": "drifter_green", "weight": 45 },
+    { "enemy": "dart", "weight": 35 },
+    { "enemy": "drifter_blue", "weight": 20 }
+  ],
   "visual": { "shape": "circle", "color": "enemy_planet.hive" }
 }

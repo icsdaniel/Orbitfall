@@ -5,6 +5,7 @@
 // dims the sun (World::beamDimming) and, when it lies between the sun and the
 // home planet, shades the planet like any shadow caster. Phases and gimmicks
 // come later (M4.5); weapons damage planets with the Siege Cannon (systems/siege.h).
+#include <cstddef>
 #include <cstdint>
 
 namespace orbitfall {
@@ -35,5 +36,26 @@ float sectorRadius(const World& world);
 // when it was the last living planet, the run is won (checkSectorVictory). Returns the damage taken (shield + HP); 0 for a
 // dead or unknown planet or a non-positive amount.
 float damageEnemyPlanet(World& world, uint32_t index, float amount);
+
+}  // namespace orbitfall
+
+namespace orbitfall {
+
+// --- M4.3 sources and scouting ---
+
+// Index into World::enemyPlanets of the planet that owns lane `lane`, or
+// kNoIndex (no sector, or no planet on that lane).
+int lanePlanet(const World& world, int lane);
+
+// True when enemy planet `index` is scouted through 0-based wave `wave`: the
+// forecast then shows the counts of its entries in that wave.
+bool planetScouted(const World& world, int index, size_t wave);
+
+// The ScoutEnemyPlanet command: for rules.scoutCost stardust the counts of
+// the planet's next rules.scoutWaves waves (from the next one to start) show
+// in the forecast. Refused (CommandRejected) for an unknown or destroyed
+// planet, after the run, when it would reveal nothing new (NotAllowed), or
+// when the stardust is short (Unaffordable). Returns true when it took.
+bool scoutEnemyPlanet(World& world, int32_t index);
 
 }  // namespace orbitfall

@@ -948,7 +948,7 @@ func get_beam_width() -> float:
 
 
 func get_beam_strength() -> float:
-	return _base_strength * _light_mult(_wave_index)
+	return _base_strength * _light_mult(_wave_index) * get_beam_dimming()  # M4.1: living planets dim it
 
 
 func get_shade_intervals() -> PackedFloat32Array:
@@ -1180,10 +1180,14 @@ func get_forecast(count: int) -> Array[Dictionary]:
 			var spawns: Array = wave["spawns"]
 			for spawn: Dictionary in spawns:
 				var def: Dictionary = _enemies[int(spawn["enemy"])]
+				var source: int = _lanes.keys().find(str(spawn.get("lane", "")))  # M4.3
+				if source >= _sector.size():
+					source = -1
+				var shown: bool = exact or (source >= 0 and int(_sector[source]["scouted_through"]) >= w)
 				entries.append({
 					"lane_bearing": spawn["bearing"], "enemy": spawn["enemy"],
-					"count": int(spawn["count"]) if exact else -1,
-					"shadow_caster": def["shadow_caster"],
+					"count": int(spawn["count"]) if shown else -1,
+					"shadow_caster": def["shadow_caster"], "source": source,
 				})
 				entries[-1]["falling"] = -1  # M2.10
 				entries[-1]["volley"] = false
@@ -1564,6 +1568,103 @@ func debug_set_planet_hp(value: float) -> void:
 	_hp = value
 
 
+# ---------------------------------------------------------------- M4.1 sector
+# Stand-in for the M4.2 contract: two enemy planets out on the home planet's
+# first two lanes, each dimming the beam while alive.
+
+## Off: the run has no sector (as today's real SimServer).
+var sector_enabled: bool = true
+var _sector: Array[Dictionary] = []
+const _MOCK_SECTOR: Array[Dictionary] = [
+	{"id": "forge", "name": "Forge", "dist": 3200.0, "radius": 130.0, "hp": 300.0, "shield": 100.0,
+		"color_key": "enemy_planet.forge", "favored": ["dart"]},
+	{"id": "hive", "name": "Hive", "dist": 3900.0, "radius": 170.0, "hp": 400.0, "shield": 0.0,
+		"color_key": "enemy_planet.hive", "favored": []},
+]
+
+
+func get_enemy_planets() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for p: Dictionary in _sector:
+		out.append(p.duplicate(true))
+	return out
+
+
+func get_sector_radius() -> float:
+	var r: float = 0.0
+	for p: Dictionary in _sector:
+		r = maxf(r, Vector2(p["x"], p["y"]).length() + float(p["radius"]))
+	return r
+
+
+func get_beam_dimming() -> float:
+	var k: float = 1.0
+	for p: Dictionary in _sector:
+		if bool(p["alive"]):
+			k *= float(p["dim"])
+	return k
+
+
+## Shield first, then hit points; dead at 0 (its dimming lifts).
+func debug_damage_enemy_planet(index: int, amount: float) -> void:
+	_record(&"debug_damage_enemy_planet", [index, amount])
+	if index < 0 or index >= _sector.size() or not bool(_sector[index]["alive"]):
+		return
+	var p: Dictionary = _sector[index]
+	var absorbed: float = minf(float(p["shield"]), amount)
+	p["shield"] = float(p["shield"]) - absorbed
+	p["hp"] = maxf(float(p["hp"]) - (amount - absorbed), 0.0)
+	if float(p["hp"]) <= 0.0:
+		p["alive"] = false
+	_update_light()
+
+
+## Turns the mock sector on or off and rebuilds it.
+func debug_set_sector(on: bool) -> void:
+	sector_enabled = on
+	_reset_sector()
+	_update_light()
+
+
+func _reset_sector() -> void:
+	_sector.clear()
+	if not sector_enabled:
+		return
+	var bearings: Array = _lanes.values()
+	for i: int in mini(_MOCK_SECTOR.size(), bearings.size()):
+		var spec: Dictionary = _MOCK_SECTOR[i]
+		var at: Vector2 = Vector2.from_angle(float(bearings[i])) * float(spec["dist"])
+		_sector.append({
+			"index": i, "id": spec["id"], "name": spec["name"], "x": at.x, "y": at.y,
+			"radius": spec["radius"], "hp": spec["hp"], "hp_max": spec["hp"],
+			"shield": spec["shield"], "shield_max": spec["shield"], "alive": true, "lane": i,
+			"dim": 0.85, "color_key": spec["color_key"],
+			"favored": PackedStringArray(spec["favored"]), "scouted_through": -1,
+		})
+
+
+## M4.3: scouting costs scout_cost and shows the counts of the planet's next
+## scout_waves waves (as the real SimServer's ScoutEnemyPlanet command).
+var scout_cost: float = 30.0
+var scout_waves: int = 3
+
+
+func get_scout_rules() -> Dictionary:
+	return {"cost": scout_cost, "waves": scout_waves}
+
+
+func scout_enemy_planet(index: int) -> void:
+	_record(&"scout_enemy_planet", [index])
+	if index < 0 or index >= _sector.size() or not bool(_sector[index]["alive"]) or _stardust < scout_cost:
+		return
+	var next: int = _wave_index + (1 if _phase == PHASE_WAVE else 0)
+	var through: int = next + scout_waves - 1
+	if int(_sector[index]["scouted_through"]) >= through:
+		return
+	_stardust -= scout_cost
+	_sector[index]["scouted_through"] = through
+
+
 # ---------------------------------------------------------------- fake sim
 
 func _record(method: StringName, args: Array) -> void:
@@ -1633,6 +1734,7 @@ func _reset_run() -> void:
 	_p_size.clear()
 	_spawn_queue.clear()
 	_events.clear()
+	_reset_sector()  # M4.1
 	_update_light()
 
 
@@ -2392,6 +2494,8 @@ func _parse_waves(wave_set: Dictionary, errors: PackedStringArray) -> void:
 		var spawns: Array[Dictionary] = []
 		var raw_spawns: Array = w.get("spawns", [])
 		for sp: Dictionary in raw_spawns:
+			if bool(sp.get("fromPlanet", false)):  # M4.3: the mock does not roll planet budgets
+				continue
 			var enemy_id: String = str(sp.get("enemy", ""))
 			if not enemy_ids.has(enemy_id):
 				errors.append("mock: unknown enemy '%s'" % enemy_id)

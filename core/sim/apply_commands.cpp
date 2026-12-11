@@ -75,6 +75,9 @@ void apply(World& world, const Command& c) {
       if (!runOver(world, c) && c.slot >= 0 && isFinite(c.value))
         damageEnemyPlanet(world, static_cast<uint32_t>(c.slot), c.value);
       break;
+    case CommandType::ScoutEnemyPlanet:  // M4.3 (refuses itself after the run)
+      scoutEnemyPlanet(world, c.slot);
+      break;
     case CommandType::ContinueEndless:  // M4.4: only from the Won screen
       if (world.content != nullptr && !continueEndless(world)) {
         world.emit(EventType::CommandRejected, -1, static_cast<int32_t>(RejectReason::WrongPhase),

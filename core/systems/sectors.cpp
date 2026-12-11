@@ -84,3 +84,44 @@ float damageEnemyPlanet(World& world, uint32_t index, float amount) {
 }
 
 }  // namespace orbitfall
+
+namespace orbitfall {
+
+int lanePlanet(const World& world, int lane) {
+  for (uint32_t i = 0; i < world.enemyPlanetCount; ++i)
+    if (world.enemyPlanets[i].lane == lane) return static_cast<int>(i);
+  return kNoIndex;
+}
+
+bool planetScouted(const World& world, int index, size_t wave) {
+  if (index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return false;
+  return static_cast<int>(wave) <= world.enemyPlanets[index].scoutedThrough;
+}
+
+bool scoutEnemyPlanet(World& world, int32_t index) {
+  RejectReason why = RejectReason::None;
+  const bool over = world.phase == Phase::Won || world.phase == Phase::Lost;
+  const uint32_t next = world.waveIndex + (world.phase == Phase::Wave ? 1u : 0u);
+  const int through = world.content ? static_cast<int>(next) + world.content->rules.scoutWaves - 1 : -1;
+  const float cost = world.content ? world.content->rules.scoutCost : 0.0f;
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount)
+    why = RejectReason::InvalidSlot;
+  else if (over)
+    why = RejectReason::WrongPhase;
+  else if (!world.enemyPlanets[index].alive || world.enemyPlanets[index].scoutedThrough >= through ||
+           next >= world.waveCount())
+    why = RejectReason::NotAllowed;
+  else if (world.stardust < cost)
+    why = RejectReason::Unaffordable;
+  if (why != RejectReason::None) {
+    world.emit(EventType::CommandRejected, index, static_cast<int32_t>(why),
+               static_cast<float>(static_cast<int>(CommandType::ScoutEnemyPlanet)), 0.0f, cost);
+    return false;
+  }
+  if (cost > 0.0f) addStardust(world, -cost);
+  world.enemyPlanets[index].scoutedThrough = static_cast<int16_t>(through);
+  world.emit(EventType::EnemyPlanetScouted, index, through);
+  return true;
+}
+
+}  // namespace orbitfall

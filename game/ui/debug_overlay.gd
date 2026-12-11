@@ -12,6 +12,9 @@ const REFRESH_SECONDS: float = 0.2
 var sim: Node
 var bands: BandController
 var router: InputRouter
+## M4.1: "Damage planet" hits the planet selected in Map (or the first).
+var map: MapOverlay
+var damage_planet: Button
 
 var _label: Label
 var _copy: Button
@@ -35,6 +38,10 @@ func _init() -> void:
 	waves.add_theme_font_size_override(&"font_size", 18)
 	waves.pressed.connect(func() -> void: wave_set_requested.emit())
 	box.add_child(waves)
+	damage_planet = UiKit.button("Damage planet", Vector2(180.0, 52.0))
+	damage_planet.add_theme_font_size_override(&"font_size", 18)
+	damage_planet.pressed.connect(damage_selected_planet)
+	box.add_child(damage_planet)
 
 
 func _process(delta: float) -> void:
@@ -48,10 +55,18 @@ func _process(delta: float) -> void:
 		_lit_seconds += scaled * float(stats.get("lit_fraction", 0.0))
 	if not visible:
 		return
+	damage_planet.visible = sim.has_method(&"debug_damage_enemy_planet")
 	_timer -= delta
 	if _timer <= 0.0:
 		_timer = REFRESH_SECONDS
 		_label.text = build_text()
+
+
+func damage_selected_planet() -> void:
+	if sim == null or not sim.has_method(&"debug_damage_enemy_planet"):
+		return
+	var index: int = map.selected_index if map != null and map.selected_index >= 0 else 0
+	sim.debug_damage_enemy_planet(index, 25.0)
 
 
 func reset_stats() -> void:

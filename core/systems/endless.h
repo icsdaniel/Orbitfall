@@ -33,7 +33,7 @@ int spawnCountNow(const World& world, int count);
 bool wavesLoop(const World& world);
 
 // Moves past the last wave into the next loop (waveIndex 0, waveLoop + 1,
-// toughness updated). Emits nothing.
+// toughness updated, M4.3 scouting shifted back by one wave set). Emits nothing.
 void nextLoop(World& world);
 
 // M4.4 win: called when an enemy planet dies. With every planet of the sector

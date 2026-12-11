@@ -33,6 +33,12 @@ int spawnCountNow(const World& world, int count) {
 bool wavesLoop(const World& world) { return world.endless || world.enemyPlanetCount > 0; }
 
 void nextLoop(World& world) {
+  // M4.3 scouting is kept in wave indices: shift it into the new loop.
+  const int waves = world.waveSet != nullptr ? static_cast<int>(world.waveSet->waves.size()) : 0;
+  for (uint32_t i = 0; i < world.enemyPlanetCount; ++i) {
+    int16_t& through = world.enemyPlanets[i].scoutedThrough;
+    through = static_cast<int16_t>(through - waves < -1 ? -1 : through - waves);
+  }
   world.waveIndex = 0;
   ++world.waveLoop;
   world.enemyToughness = world.content != nullptr ? loopHpMult(world.content->rules, world.waveLoop) : 1.0f;

@@ -1,0 +1,220 @@
+class_name MapOverlay
+extends Control
+## M4.1 Map view, drawn in screen space over the world so names and rings keep
+## their pixel size at sector scale: each enemy planet (get_enemy_planets) as a
+## disc in its palette colour sized from its radius, an HP ring (shield ring
+## outside it), dimmed and crossed out once dead, its lane to the home planet, its
+## name and its share of the light ("sun x0.85"); the home planet's own lanes (from
+## the forecast) and the sun's bearing out to the screen edge. Fades in with
+## BandController.map_weight. Game picks planets with planet_at(); the HUD shows
+## the selected one's card. Without a sector it draws only home, lanes and sun.
+
+const MIN_DISC_PX: float = 12.0
+## Touch target: a tap this close to a planet's centre picks it, however small.
+const PICK_PX: float = 36.0
+const EDGE_INSET: float = 26.0
+const SUN_INSET_TOP: float = 180.0
+const SUN_INSET_BOTTOM: float = 140.0
+
+var sim: Node
+var camera: OrbitCamera
+var bands: BandController
+## Latest get_forecast (set by Game): lane bearings when there is no sector.
+var forecast: Array[Dictionary] = []
+var selected_index: int = -1
+## M4.3: get_enemy_defs(), for the favoured-enemy icons under each planet.
+var enemy_defs: Array[Dictionary] = []
+## Favoured-enemy icons drawn in the last frame (for tests).
+var favored_drawn: int = 0
+var planets: Array[Dictionary] = []
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+func _process(_delta: float) -> void:
+	refresh()
+	queue_redraw()
+
+
+func refresh() -> void:
+	planets = fetch_planets(sim)
+
+
+## get_enemy_planets() when the sim has it (M4.2 contract), else nothing.
+static func fetch_planets(sim_node: Node) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if sim_node != null and sim_node.has_method(&"get_enemy_planets"):
+		var list: Array = sim_node.get_enemy_planets()
+		for p: Dictionary in list:
+			out.append(p)
+	return out
+
+
+static func planet_world(p: Dictionary) -> Vector2:
+	return Vector2(float(p.get("x", 0.0)), float(p.get("y", 0.0)))
+
+
+## "sun x0.85" while the planet dims the beam, "destroyed" once dead.
+static func dim_text(p: Dictionary) -> String:
+	if not bool(p.get("alive", true)):
+		return "destroyed"
+	return "sun ×%.2f" % float(p.get("dim", 1.0))
+
+
+func world_to_screen(world: Vector2) -> Vector2:
+	return (world - camera.global_position) * camera.get_zoom_value() + size * 0.5
+
+
+func disc_px(p: Dictionary) -> float:
+	return maxf(float(p.get("radius", 0.0)) * camera.get_zoom_value(), MIN_DISC_PX)
+
+
+## Index of the enemy planet under a screen point, or -1.
+func planet_at(screen: Vector2) -> int:
+	refresh()
+	var best: int = -1
+	var best_d: float = INF
+	for p: Dictionary in planets:
+		var d: float = screen.distance_to(world_to_screen(planet_world(p)))
+		if d <= maxf(disc_px(p) + 6.0, PICK_PX) and d < best_d:
+			best = int(p.get("index", -1))
+			best_d = d
+	return best
+
+
+func selected_planet() -> Dictionary:
+	for p: Dictionary in planets:
+		if int(p.get("index", -1)) == selected_index:
+			return p
+	return {}
+
+
+func _draw() -> void:
+	favored_drawn = 0
+	if sim == null or camera == null or bands == null or bands.map_weight <= 0.01:
+		return
+	var a: float = bands.map_weight
+	var home: Vector2 = world_to_screen(Vector2.ZERO)
+	var home_px: float = float(sim.get_planet_radius()) * camera.get_zoom_value()
+	_draw_sun(home, home_px, a)
+	_draw_lanes(home, home_px, a)
+	var font: Font = ThemeDB.fallback_font
+	draw_string(font, home + Vector2(-60.0, home_px + 22.0), "Home",
+		HORIZONTAL_ALIGNMENT_CENTER, 120.0, 17, Color(Palette.TEXT, a))
+	for p: Dictionary in planets:
+		_draw_planet(p, a, font)
+
+
+## The beam's bearing out to the screen edge with a sun glyph and the light left.
+func _draw_sun(home: Vector2, home_px: float, a: float) -> void:
+	if not sim.has_method(&"get_sun_bearing"):
+		return
+	var dir: Vector2 = Vector2.from_angle(float(sim.get_sun_bearing()))
+	# The glyph stays in the part of the screen the HUD leaves free.
+	var inner: Rect2 = Rect2(EDGE_INSET, SUN_INSET_TOP, size.x - 2.0 * EDGE_INSET,
+		size.y - SUN_INSET_TOP - SUN_INSET_BOTTOM)
+	var end: Vector2 = ray_to_rect(home, dir, inner)
+	var strength: float = clampf(float(sim.get_beam_strength()), 0.0, 1.0)
+	var warm: Color = Color(Palette.SUN_WARM, a * (0.25 + 0.5 * strength))
+	draw_line(home + dir * home_px, end, warm, 3.0, true)
+	draw_circle(end, 13.0, Color(Palette.SUN_WARM, a))
+	for i: int in 8:
+		var ray: Vector2 = Vector2.from_angle(TAU * i / 8.0)
+		draw_line(end + ray * 16.0, end + ray * 22.0, Color(Palette.SUN_WARM, a), 2.0, true)
+	var dimming: float = float(sim.get_beam_dimming()) if sim.has_method(&"get_beam_dimming") else 1.0
+	var label: String = "Sun ×%.2f" % dimming if dimming < 0.995 else "Sun"
+	# Beside the glyph, toward the screen's middle, kept on screen.
+	var at: Vector2 = end + Vector2(-60.0, 46.0 if end.y < size.y * 0.5 else -32.0)
+	at.x = clampf(at.x, 4.0, size.x - 124.0)
+	draw_string(ThemeDB.fallback_font, at, label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 17,
+		Color(Palette.SUN_WARM, a))
+
+
+func _draw_lanes(home: Vector2, home_px: float, a: float) -> void:
+	# The home planet's lanes (next wave's bearings), out to the always-shown radius.
+	var reach: float = bands.map_min_radius * camera.get_zoom_value()
+	var seen: Dictionary[int, bool] = {}
+	if not forecast.is_empty():
+		var entries: Array = forecast[0].get("entries", [])
+		for entry: Dictionary in entries:
+			if bool(entry.get("volley", false)):
+				continue
+			var bearing: float = Palette.angle_of(entry.get("lane_bearing", 0.0))
+			var key: int = roundi(rad_to_deg(bearing))
+			if seen.has(key):
+				continue
+			seen[key] = true
+			var dir: Vector2 = Vector2.from_angle(bearing)
+			draw_dashed_line(home + dir * home_px, home + dir * reach,
+				Color(Palette.THREAT, 0.45 * a), 2.0, 10.0)
+	# Each enemy planet's lane, in its colour.
+	for p: Dictionary in planets:
+		var at: Vector2 = world_to_screen(planet_world(p))
+		var dir: Vector2 = (at - home).normalized()
+		var alive: bool = bool(p.get("alive", true))
+		var color: Color = Palette.named(str(p.get("color_key", "")))
+		draw_dashed_line(home + dir * home_px, at - dir * disc_px(p),
+			Color(color, (0.55 if alive else 0.18) * a), 2.0, 12.0)
+
+
+func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
+	var c: Vector2 = world_to_screen(planet_world(p))
+	var r: float = disc_px(p)
+	var alive: bool = bool(p.get("alive", true))
+	var color: Color = Palette.named(str(p.get("color_key", "")))
+	if not alive:
+		color = color.darkened(0.6)
+	draw_circle(c, r, Color(color, a))
+	draw_arc(c, r, 0.0, TAU, 40, Color(color.lightened(0.3), a), 2.0, true)
+	# HP ring (green on dark), shield ring outside it (cyan).
+	var hp_frac: float = float(p.get("hp", 0.0)) / maxf(float(p.get("hp_max", 1.0)), 0.001)
+	draw_arc(c, r + 6.0, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.7 * a), 5.0, true)
+	if hp_frac > 0.0:
+		draw_arc(c, r + 6.0, -PI * 0.5, -PI * 0.5 + TAU * hp_frac, 48, Color(Palette.GOOD, a), 4.0, true)
+	var shield_max: float = float(p.get("shield_max", 0.0))
+	if shield_max > 0.0 and float(p.get("shield", 0.0)) > 0.0:
+		var frac: float = float(p.get("shield", 0.0)) / shield_max
+		draw_arc(c, r + 12.0, -PI * 0.5, -PI * 0.5 + TAU * frac, 48, Color(Palette.SHIELD, a), 3.0, true)
+	if not alive:
+		var k: float = r * 0.8
+		var x: Color = Color(Palette.THREAT, 0.9 * a)
+		draw_line(c + Vector2(-k, -k), c + Vector2(k, k), x, 4.0, true)
+		draw_line(c + Vector2(-k, k), c + Vector2(k, -k), x, 4.0, true)
+	if int(p.get("index", -1)) == selected_index:
+		draw_arc(c, r + 18.0, 0.0, TAU, 48, Color(Palette.TEXT, a), 2.5, true)
+	var y: float = r + 36.0
+	draw_string(font, c + Vector2(-110.0, y), str(p.get("name", "?")),
+		HORIZONTAL_ALIGNMENT_CENTER, 220.0, 20, Color(Palette.TEXT if alive else Palette.TEXT_DIM, a))
+	draw_string(font, c + Vector2(-110.0, y + 22.0), dim_text(p),
+		HORIZONTAL_ALIGNMENT_CENTER, 220.0, 17, Color(Palette.SUN_WARM if alive else Palette.TEXT_DIM, a))
+	if alive:
+		_draw_favored(p, c + Vector2(0.0, y + 44.0), a)
+
+
+## M4.3: the planet's favoured enemies (from its spawn table) as forecast icons.
+func _draw_favored(p: Dictionary, centre: Vector2, a: float) -> void:
+	var favored: PackedStringArray = PackedStringArray(p.get("favored", PackedStringArray()))
+	var step: float = 30.0
+	var x0: float = centre.x - step * 0.5 * float(favored.size() - 1)
+	for i: int in favored.size():
+		var at: Vector2 = Vector2(x0 + step * i, centre.y)
+		draw_circle(at, 14.0, Color(0.06, 0.07, 0.12, 0.85 * a))
+		PlanetTimeline.draw_enemy(self, PlanetTimeline.find_def(enemy_defs, favored[i]), at, 10.0)
+		favored_drawn += 1
+
+
+## Where a ray from `from` (inside `rect`) leaves it.
+static func ray_to_rect(from: Vector2, dir: Vector2, rect: Rect2) -> Vector2:
+	var t: float = INF
+	if dir.x > 0.0001:
+		t = minf(t, (rect.end.x - from.x) / dir.x)
+	elif dir.x < -0.0001:
+		t = minf(t, (rect.position.x - from.x) / dir.x)
+	if dir.y > 0.0001:
+		t = minf(t, (rect.end.y - from.y) / dir.y)
+	elif dir.y < -0.0001:
+		t = minf(t, (rect.position.y - from.y) / dir.y)
+	return from + dir * maxf(t, 0.0)

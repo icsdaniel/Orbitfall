@@ -29,7 +29,17 @@ var start_button: Button
 var rotate_left: Button
 var rotate_right: Button
 ## M1.12: toggles the Build (close) and Watch (wide) views.
+## M4.1: cycles Build -> Watch -> Map and names the next one.
 var view_button: Button
+## M4.1: the Map view's drawing and the selected enemy planet's card.
+var map_overlay: MapOverlay
+var map_card: PanelContainer
+var _map_card_text: Label
+## M4.3: the card's threat timeline (next 3 waves of the planet) and Scout button.
+var map_timeline: PlanetTimeline
+var scout_button: Button
+var _enemy_defs: Array[Dictionary] = []
+var _enemy_names: Dictionary[String, String] = {}
 var debug_button: Button
 ## M2.3: enemy codex and trait legend, one tap away.
 var codex_button: Button
@@ -63,9 +73,17 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	bands = band_controller
 	router = input_router
 
+	map_overlay = MapOverlay.new()  # M4.1
+	map_overlay.name = "MapOverlay"
+	map_overlay.sim = sim
+	map_overlay.camera = camera
+	map_overlay.bands = bands
+	root.add_child(map_overlay)
+
 	edge_indicators = EdgeIndicators.new()
 	edge_indicators.sim = sim
 	edge_indicators.camera = camera
+	edge_indicators.bands = bands
 	root.add_child(edge_indicators)
 
 	_build_top_bar()
@@ -96,7 +114,7 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	view_button = UiKit.button("WATCH", Vector2(160.0, 88.0), Color(0.18, 0.24, 0.40))
 	view_button.name = "ViewToggle"
 	view_button.add_theme_font_size_override(&"font_size", 28)
-	view_button.pressed.connect(func() -> void: bands.toggle())
+	view_button.pressed.connect(func() -> void: bands.cycle())
 	_pin(view_button, 1.0, 1.0, Vector2(-282.0, -16.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
 
 	var rotate_row: HBoxContainer = HBoxContainer.new()
@@ -122,12 +140,35 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	debug_overlay.sim = sim
 	debug_overlay.bands = bands
 	debug_overlay.router = router
+	debug_overlay.map = map_overlay
 	_pin(debug_overlay, 0.0, 0.0, Vector2(12.0, 128.0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
 
 	tuning_panel = TuningPanel.new()
 	tuning_panel.sim = sim
 	tuning_panel.build(config.tunables())
 	_pin(tuning_panel, 0.0, 1.0, Vector2(350.0, -16.0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BEGIN)
+
+	map_card = UiKit.panel()  # M4.1
+	map_card.name = "MapCard"
+	map_card.visible = false
+	var card_box: VBoxContainer = VBoxContainer.new()
+	card_box.add_theme_constant_override(&"separation", 6)
+	map_card.add_child(card_box)
+	_map_card_text = UiKit.label("", 20)
+	card_box.add_child(_map_card_text)
+	map_timeline = PlanetTimeline.new()  # M4.3
+	map_timeline.name = "Timeline"
+	card_box.add_child(map_timeline)
+	scout_button = UiKit.button("SCOUT", Vector2(220.0, 52.0), Color(0.20, 0.30, 0.44))
+	scout_button.name = "Scout"
+	scout_button.add_theme_font_size_override(&"font_size", 20)
+	scout_button.pressed.connect(_on_scout_pressed)
+	card_box.add_child(scout_button)
+	_pin(map_card, 0.0, 0.0, Vector2.ZERO, Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
+	_enemy_defs = sim.get_enemy_defs()
+	map_overlay.enemy_defs = _enemy_defs
+	for def: Dictionary in _enemy_defs:
+		_enemy_names[str(def.get("id", ""))] = str(def.get("name", def.get("id", "")))
 
 	codex = CodexPanel.new()
 	codex.name = "CodexPanel"
@@ -174,11 +215,10 @@ func refresh() -> void:
 	_set_text(_wave, wave_line)
 	start_button.visible = phase == PHASE_INTERMISSION
 	# The button names the view it goes to.
-	var other: int = BandController.Band.ORBIT if bands.band == BandController.Band.SURFACE \
-		else BandController.Band.SURFACE
-	var view_text: String = bands.view_name(other).to_upper()
+	var view_text: String = bands.view_name(bands.next_view()).to_upper()
 	if view_button.text != view_text:
 		view_button.text = view_text
+	_refresh_map_card()
 	build_menu.set_stardust(stardust)
 	if _toast_seconds <= 0.0:
 		if phase == PHASE_INTERMISSION:
@@ -189,6 +229,78 @@ func refresh() -> void:
 				if scale < 0.995 else "Wave %d" % (wave_index + 1))
 		else:
 			_set_text(_hint, "")
+
+
+## M4.1: the selected enemy planet's card, in Map only.
+func _refresh_map_card() -> void:
+	var p: Dictionary = map_overlay.selected_planet() if bands.band == BandController.Band.MAP else {}
+	map_card.visible = not p.is_empty()
+	if p.is_empty():
+		return
+	_set_text(_map_card_text, map_card_text(p))
+	var index: int = int(p.get("index", -1))
+	map_timeline.set_data(map_overlay.forecast, index, int(sim.get_phase()) == PHASE_WAVE, _enemy_defs)
+	_refresh_scout_button(p)
+	# Beside the planet, on the screen-centre side, clear of the top bar and buttons.
+	var view: Vector2 = root.size
+	var c: Vector2 = map_overlay.world_to_screen(MapOverlay.planet_world(p))
+	var gap: float = map_overlay.disc_px(p) + 26.0
+	var card: Vector2 = map_card.get_combined_minimum_size()
+	var at: Vector2 = Vector2(c.x + gap if c.x < view.x * 0.5 else c.x - gap - card.x, c.y - card.y * 0.5)
+	at.x = clampf(at.x, 12.0, maxf(12.0, view.x - card.x - 12.0))
+	at.y = clampf(at.y, 150.0, maxf(150.0, view.y - card.y - 110.0))
+	# M4.3: the taller card must not hide home: then it goes above or below the planet.
+	var home: Vector2 = map_overlay.world_to_screen(Vector2.ZERO)
+	if Rect2(at, card).intersects(Rect2(home - Vector2(60.0, 30.0), Vector2(120.0, 80.0))):  # disc and name
+		at.x = clampf(c.x - card.x * 0.5, 12.0, maxf(12.0, view.x - card.x - 12.0))
+		at.y = c.y - gap - card.y if c.y > home.y else c.y + gap
+		at.y = clampf(at.y, 150.0, maxf(150.0, view.y - card.y - 110.0))
+	map_card.position = at
+
+
+func map_card_text(p: Dictionary) -> String:
+	var alive: bool = bool(p.get("alive", true))
+	var lines: PackedStringArray = PackedStringArray([
+		str(p.get("name", "?")) + ("" if alive else "  (destroyed)")])
+	# M4.3: HP and shield share a line (room for the timeline).
+	var hp: String = "HP %d / %d" % [ceili(float(p.get("hp", 0.0))), roundi(float(p.get("hp_max", 0.0)))]
+	if float(p.get("shield_max", 0.0)) > 0.0:
+		hp += "   Shield %d / %d" % [
+			ceili(float(p.get("shield", 0.0))), roundi(float(p.get("shield_max", 0.0)))]
+	lines.append(hp)
+	lines.append("Sun ×%.2f while alive" % float(p.get("dim", 1.0)) if alive else "Light restored")
+	var favored: PackedStringArray = PackedStringArray()
+	for id: String in PackedStringArray(p.get("favored", PackedStringArray())):
+		favored.append(_enemy_names.get(id, id))
+	if not favored.is_empty():
+		lines.append("Favours " + ", ".join(favored))
+	return "\n".join(lines)
+
+
+## M4.3: "SCOUT (30)" while it would reveal more; the window once scouted.
+func _refresh_scout_button(p: Dictionary) -> void:
+	var can: bool = sim.has_method(&"scout_enemy_planet") and bool(p.get("alive", true))
+	scout_button.visible = can
+	if not can:
+		return
+	var rules: Dictionary = sim.get_scout_rules()
+	var cost: int = roundi(float(rules.get("cost", 0.0)))
+	var through: int = int(p.get("scouted_through", -1))  # 0-based wave index
+	var next: int = int(sim.get_wave_index()) + (1 if int(sim.get_phase()) == PHASE_WAVE else 0)
+	var window_end: int = mini(next + int(rules.get("waves", 0)) - 1, int(sim.get_wave_count()) - 1)
+	var text: String = "SCOUT  (%d)" % cost
+	scout_button.disabled = through >= window_end or float(sim.get_stardust()) < float(cost) \
+			or int(sim.get_phase()) > PHASE_WAVE
+	if through >= window_end:
+		text = "Scouted to W%d" % (through + 1)
+	if scout_button.text != text:
+		scout_button.text = text
+
+
+func _on_scout_pressed() -> void:
+	var index: int = map_overlay.selected_index
+	if index >= 0 and sim.has_method(&"scout_enemy_planet"):
+		sim.scout_enemy_planet(index)  # the forecast picks it up on its next refresh
 
 
 ## M4.4: "Wave 2 / 6", "W2/6 · loop 1" once a sector run's waves loop,
@@ -206,6 +318,10 @@ static func wave_text(sim_node: Node, wave_index: int, wave_count: int) -> Strin
 
 
 func show_forecast(data: Array[Dictionary]) -> void:
+	forecast.set_sources(MapOverlay.fetch_planets(sim))  # M4.3: the planet each entry comes from
+	# M4.4: wide forecasts (spawn tables, endless loops) stop short of the stats bar.
+	forecast.max_width = root.size.x - 80.0 - (_top_bar.position.x + _top_bar.size.x + 12.0) \
+			if root.size.x > 0.0 else INF
 	forecast.show_forecast(data, sim != null and int(sim.get_phase()) == PHASE_WAVE)
 
 

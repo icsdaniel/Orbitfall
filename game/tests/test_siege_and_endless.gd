@@ -104,3 +104,22 @@ func test_wave_label_texts() -> void:
 	var game: Game = _make_game()
 	assert_str(Hud.wave_text(game.sim, 1, 6)).is_equal("Wave 2 / 6")
 	assert_str(Hud.wave_text(null, 1, 6)).is_equal("Wave 2 / 6")
+
+
+func test_wide_forecast_stops_short_of_the_stats_bar() -> void:
+	var game: Game = _make_game()
+	var sim: SimServer = game.sim as SimServer
+	var strip: ForecastStrip = auto_free(ForecastStrip.new())
+	add_child(strip)
+	strip.set_enemy_defs(sim.get_enemy_defs())
+	strip.show_forecast(sim.get_forecast(5))
+	assert_int(strip.card_count()).is_equal(5)
+	var full: int = strip.entry_count()
+	strip.max_width = 10.0  # nothing fits: the first card still shows
+	strip.show_forecast(sim.get_forecast(4))
+	assert_int(strip.card_count()).is_equal(1)
+	assert_int(strip.entry_count()).is_less(full)
+	assert_int(strip.entry_count()).is_equal(strip.entries_of(0).size())
+	# In the real HUD the strip ends left of the DBG button and right of the stats bar.
+	game.hud.show_forecast(sim.get_forecast(5))
+	assert_float(game.hud.forecast.max_width).is_less(game.hud.root.size.x)

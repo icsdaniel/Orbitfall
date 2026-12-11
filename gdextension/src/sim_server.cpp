@@ -48,7 +48,8 @@ const char* const kEventNames[] = {
     "LayerRegrown", "EnemySplit",  // M2.5
     "AimChanged",  // M2.11
     "WeakPointHit",  // M2.4
-    "EnemyPlanetDestroyed"};  // M4.2
+    "EnemyPlanetDestroyed",  // M4.2
+    "EnemyPlanetScouted"};   // M4.3
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -229,6 +230,8 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_beam_dimming"), &SimServer::get_beam_dimming);
   ClassDB::bind_method(D_METHOD("debug_damage_enemy_planet", "index", "amount"),
                        &SimServer::debug_damage_enemy_planet);
+  ClassDB::bind_method(D_METHOD("scout_enemy_planet", "index"), &SimServer::scout_enemy_planet);  // M4.3
+  ClassDB::bind_method(D_METHOD("get_scout_rules"), &SimServer::get_scout_rules);
   // M4.4 Siege Cannon and endless
   ClassDB::bind_method(D_METHOD("get_siege_hint"), &SimServer::get_siege_hint);
   ClassDB::bind_method(D_METHOD("get_siege_shells"), &SimServer::get_siege_shells);
@@ -1003,6 +1006,8 @@ TypedArray<Dictionary> SimServer::get_enemy_planets() const {
     PackedStringArray favored;
     for (int e : def.favors) favored.push_back(to_gd(content_.enemies[static_cast<size_t>(e)].id));
     d["favored"] = favored;
+    // M4.3: 0-based index of the last wave whose counts scouting reveals (-1: none).
+    d["scouted_through"] = static_cast<int64_t>(p.scoutedThrough);
     out.push_back(d);
   }
   return out;
@@ -1045,6 +1050,17 @@ void SimServer::continue_endless() { queue(orbitfall::cmd::continueEndless(0)); 
 
 void SimServer::debug_damage_enemy_planet(int64_t index, float amount) {
   queue(orbitfall::cmd::debugDamageEnemyPlanet(0, static_cast<int32_t>(index), amount));
+}
+
+void SimServer::scout_enemy_planet(int64_t index) {  // M4.3
+  queue(orbitfall::cmd::scoutEnemyPlanet(0, static_cast<int32_t>(index)));
+}
+
+Dictionary SimServer::get_scout_rules() const {  // M4.3
+  Dictionary d;
+  d["cost"] = contentLoaded_ ? content_.rules.scoutCost : 0.0f;
+  d["waves"] = static_cast<int64_t>(contentLoaded_ ? content_.rules.scoutWaves : 0);
+  return d;
 }
 
 void SimServer::activate_building(int64_t slot) {
@@ -1448,6 +1464,7 @@ Dictionary forecast_to_dict(const orbitfall::WaveForecast& f) {
   for (const orbitfall::ForecastEntry& e : f.entries) {
     Dictionary entry;
     entry["lane"] = e.lane;
+    entry["source"] = e.source;  // M4.3: index into get_enemy_planets(), -1 without a source planet
     entry["lane_bearing"] = e.laneBearing;
     entry["enemy"] = e.enemy;
     entry["count"] = e.count;
@@ -1470,10 +1487,9 @@ Dictionary forecast_to_dict(const orbitfall::WaveForecast& f) {
 }
 }  // namespace
 
-// Core's forecast(): the same WaveDef data the spawner reads (the forecast
-// never lies). During a wave the wave in flight comes first (exact, straight
-// from its WaveDef, no ghost arcs: its shadow casters are live), then the
-// upcoming ones.
+// Core's forecast(): the same rolled spawns the spawner reads (the forecast
+// never lies). During a wave the wave in flight comes first (exact, no ghost
+// arcs: its shadow casters are live), then the upcoming ones.
 TypedArray<Dictionary> SimServer::get_forecast(int64_t count) {
   TypedArray<Dictionary> out;
   if (!contentLoaded_ || count <= 0) return out;
@@ -1482,25 +1498,7 @@ TypedArray<Dictionary> SimServer::get_forecast(int64_t count) {
   if (w.waveSet == nullptr || w.planet == nullptr) return out;
   int upcoming = static_cast<int>(count > 64 ? 64 : count);
   if (w.phase == orbitfall::Phase::Wave && w.waveIndex < w.waveCount()) {
-    const orbitfall::WaveDef& wave = w.waveSet->waves[w.waveIndex];
-    orbitfall::WaveForecast now;
-    now.wave = wave.wave;
-    now.loop = static_cast<int>(w.waveLoop);  // M4.4
-    now.lightMult = wave.lightMult;
-    now.exact = true;
-    for (const orbitfall::SpawnDef& sp : wave.spawns) {
-      if (!orbitfall::laneOpen(w, sp.lane)) continue;  // M4.2: its enemy planet is destroyed
-      orbitfall::ForecastEntry e;
-      e.lane = sp.lane;
-      e.laneBearing = w.planet->lanes[static_cast<size_t>(sp.lane)].bearing;
-      e.enemy = sp.enemy;
-      e.count = orbitfall::spawnCountNow(w, sp.count);  // M4.4: scaled in looped waves
-      e.shadowCaster = w.content->enemies[static_cast<size_t>(sp.enemy)].shadowCaster;
-      const orbitfall::EnemyDef& def = w.content->enemies[static_cast<size_t>(sp.enemy)];
-      e.drops = def.hasBomber ? def.bomber.bomb : orbitfall::kNoIndex;  // M2.10
-      now.entries.push_back(e);
-    }
-    orbitfall::appendVolleyEntries(wave, true, now.entries);  // M2.10
+    const orbitfall::WaveForecast now = orbitfall::forecastWave(w, w.waveIndex, true, true, false);
     out.push_back(forecast_to_dict(now));
     --upcoming;
   }

@@ -140,6 +140,17 @@ struct EnemyPlanetState {
   float hp = 0.0f;
   float shield = 0.0f;
   bool alive = false;
+  int16_t scoutedThrough = -1;  // M4.3: 0-based index of the last wave whose counts scouting shows
+};
+
+// M4.3: a wave's spawn entries as the run plays them (World::rolledSpawns).
+struct SpawnSpan {
+  const SpawnDef* first = nullptr;
+  size_t count = 0;
+  const SpawnDef* begin() const { return first; }
+  const SpawnDef* end() const { return first + count; }
+  size_t size() const { return count; }
+  const SpawnDef& operator[](size_t i) const { return first[i]; }
 };
 
 // M4.4: one Siege Cannon shell in flight to an enemy planet (World::siegeShells).
@@ -217,6 +228,19 @@ struct World {
   std::vector<uint16_t> volleysSpawned;  // M2.10: per volley of the current wave: objects out so far
 
   uint32_t waveCount() const { return waveSet ? static_cast<uint32_t>(waveSet->waves.size()) : 0u; }
+
+  // M4.3: every wave's spawn entries, with each "fromPlanet" budget replaced
+  // by the counts rolled from its planet's spawn table at run start (one
+  // entry per enemy that came up, in table order). The spawner, the forecast
+  // and the bots read these, so the forecast never lies. Wave sets without
+  // budgets get a plain copy of their spawns. Hashed only when rolled.
+  std::vector<SpawnDef> rolledSpawns;
+  std::vector<uint32_t> rolledWaveStart;  // per wave + 1: offsets into rolledSpawns
+  bool rolledFromTables = false;
+  SpawnSpan waveSpawns(size_t wave) const {
+    if (wave + 1 >= rolledWaveStart.size()) return SpawnSpan();
+    return SpawnSpan{rolledSpawns.data() + rolledWaveStart[wave], rolledWaveStart[wave + 1] - rolledWaveStart[wave]};
+  }
 
   // True while the wave clock runs: enemies, shots, sun and income advance.
   bool running() const { return content != nullptr && planet != nullptr && phase == Phase::Wave; }
