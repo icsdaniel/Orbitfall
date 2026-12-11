@@ -308,9 +308,13 @@ struct PendingEnemy {
 struct PendingSpawn {
   std::string lane, enemy;
 };
+struct PendingSector {  // M4.2
+  std::string planet, lane;
+};
 struct PendingWaveSet {
   std::string where;
   std::string planet, sun;
+  std::vector<PendingSector> sector;  // M4.2
   std::vector<std::vector<PendingSpawn>> spawns;  // per wave
   std::vector<std::vector<std::string>> volleys;  // M2.10: falling object id per volley, per wave
 };
@@ -322,6 +326,8 @@ struct Loader {
   bool haveDamage = false;
   std::string damageWhere = "damage.json";
   std::vector<PendingEnemy> pendingEnemies;
+  std::vector<std::vector<std::string>> pendingFavors;  // M4.2: per enemy planet
+  std::vector<std::string> enemyPlanetWhere;            // M4.2
   std::vector<PendingWaveSet> pendingWaveSets;
   std::vector<std::string> buildingWhere;
 
@@ -368,6 +374,7 @@ struct Loader {
     if (o.has("instability")) read_instability(o.object("instability"), r.instability);  // M2.7
     if (o.has("aim")) read_aim(o.object("aim"), r.aim);        // M2.11
     if (o.has("focus")) read_focus(o.object("focus"), r.focus);  // M2.11
+    if (o.has("beamDimFloor")) o.num("beamDimFloor", r.beamDimFloor, Range{0.0, true, 1.0});  // M4.2
   }
 
   // M2.11 "aim": { "offsetsDeg": [-60, -30, 0, 30, 60], "reaimCostFrac",
@@ -908,6 +915,31 @@ struct Loader {
     db.falling.push_back(std::move(f));
   }
 
+  // M4.2: content/enemy_planets/<id>.json.
+  void read_enemy_planet(const Obj& o, const std::string& stem) {
+    EnemyPlanetDef p;
+    if (!read_id(o, stem, db.enemyPlanetIds, db.enemyPlanets.size(), p.id)) return;
+    if (o.has("name")) o.str("name", p.name);
+    if (p.name.empty()) p.name = p.id;
+    o.num("hp", p.hp, kPositive);
+    if (o.has("shield")) o.num("shield", p.shield, kNonNeg);
+    o.num("dim", p.dim, Range{0.0, true, 1.0});
+    o.num("radius", p.radius, kPositive);
+    std::vector<std::string> favors;
+    if (o.has("favors")) {
+      if (const Value* list = o.array("favors")) {
+        for (const Value& f : list->array) {
+          if (f.is_string()) favors.push_back(f.string);
+          else o.field_error("favors", "must be a list of enemy ids");
+        }
+      }
+    }
+    read_visual(o, p.visual, true);
+    pendingFavors.push_back(std::move(favors));
+    enemyPlanetWhere.push_back(o.where());
+    db.enemyPlanets.push_back(std::move(p));
+  }
+
   void read_wave_set(const Obj& o, const std::string& stem) {
     WaveSetDef ws;
     if (!read_id(o, stem, db.waveSetIds, db.waveSets.size(), ws.id)) return;
@@ -917,6 +949,29 @@ struct Loader {
     o.str("sun", pw.sun);
     if (o.has("autoStartSeconds")) o.num("autoStartSeconds", ws.autoStartSeconds, kNonNeg);
     if (o.has("startStardust")) o.num("startStardust", ws.startStardust, kNonNeg);  // M2.10
+    // M4.2: optional sector, { "planets": [ { "planet", "lane", "distance", "distanceJitter" } ] }.
+    if (o.has("sector")) {
+      const Obj sec = o.object("sector");
+      const Value* list = sec.valid() ? sec.array("planets") : nullptr;
+      if (list != nullptr) {
+        if (list->array.empty()) sec.field_error("planets", "must not be empty");
+        if (list->array.size() > static_cast<size_t>(kMaxEnemyPlanets))
+          sec.field_error("planets", "at most " + std::to_string(kMaxEnemyPlanets) + " enemy planets");
+        for (size_t i = 0; i < list->array.size() && i < static_cast<size_t>(kMaxEnemyPlanets); ++i) {
+          const Obj e = sec.element("planets", *list, i);
+          if (!e.valid()) continue;
+          SectorPlanetDef sp;
+          PendingSector ps;
+          e.str("planet", ps.planet);
+          e.str("lane", ps.lane);
+          e.num("distance", sp.distance, kPositive);
+          if (e.has("distanceJitter")) e.num("distanceJitter", sp.distanceJitter, kNonNeg);
+          if (sp.distanceJitter >= sp.distance) e.field_error("distanceJitter", "must be below 'distance'");
+          ws.sector.push_back(sp);
+          pw.sector.push_back(std::move(ps));
+        }
+      }
+    }
     if (const Value* waves = o.array("waves")) {
       if (waves->array.empty()) o.field_error("waves", "must not be empty");
       for (size_t i = 0; i < waves->array.size(); ++i) {
@@ -1131,6 +1186,25 @@ struct Loader {
       }
       const PlanetDef* planet =
           ws.planet == kNoIndex ? nullptr : &db.planets[static_cast<size_t>(ws.planet)];
+      // M4.2 sector: known enemy planets on known lanes, one planet per lane,
+      // beyond the spawn radius; every spawn lane must belong to a planet.
+      std::vector<int> laneOwned(planet != nullptr ? planet->lanes.size() : 0, 0);
+      for (size_t k = 0; k < ws.sector.size(); ++k) {
+        SectorPlanetDef& sp = ws.sector[k];
+        const PendingSector& ps = pw.sector[k];
+        const std::string where = pw.where + ": sector.planets[" + std::to_string(k) + "]";
+        sp.planet = db.enemy_planet_index(ps.planet);
+        if (sp.planet == kNoIndex) err(where, "'planet': unknown enemy planet id '" + ps.planet + "'");
+        if (planet == nullptr) continue;
+        sp.lane = planet->lane_index(ps.lane);
+        if (sp.lane == kNoIndex) {
+          err(where, "'lane': unknown lane '" + ps.lane + "' on planet '" + planet->id + "'");
+          continue;
+        }
+        if (laneOwned[static_cast<size_t>(sp.lane)]++) err(where, "'lane': lane '" + ps.lane + "' already has an enemy planet");
+        if (!(sp.distance - sp.distanceJitter > db.rules.spawnRadius))
+          err(where, "'distance': the planet must sit beyond rules.spawnRadius (distance - distanceJitter)");
+      }
       for (size_t w = 0; w < ws.waves.size(); ++w) {
         for (size_t s = 0; s < ws.waves[w].spawns.size(); ++s) {
           SpawnDef& spawn = ws.waves[w].spawns[s];
@@ -1145,6 +1219,8 @@ struct Loader {
             spawn.lane = planet->lane_index(ps.lane);
             if (spawn.lane == kNoIndex)
               err(where, "'lane': unknown lane '" + ps.lane + "' on planet '" + planet->id + "'");
+            else if (!ws.sector.empty() && !laneOwned[static_cast<size_t>(spawn.lane)])
+              err(where, "'lane': lane '" + ps.lane + "' has no enemy planet in the sector");
           }
         }
         // M2.10 volleys: the object must exist and start above the planet.
@@ -1163,6 +1239,15 @@ struct Loader {
           if (planet != nullptr && !(f.spawnRadius > planet->radius))
             err(where, "'object': '" + id + "' needs a 'spawnRadius' above the planet's radius to fall in a volley");
         }
+      }
+    }
+
+    // M4.2: favoured enemies of each enemy planet.
+    for (size_t i = 0; i < db.enemyPlanets.size(); ++i) {
+      for (const std::string& id : pendingFavors[i]) {
+        const int e = db.enemy_index(id);
+        if (e == kNoIndex) err(enemyPlanetWhere[i], "'favors': unknown enemy id '" + id + "'");
+        else db.enemyPlanets[i].favors.push_back(e);
       }
     }
 
@@ -1233,6 +1318,8 @@ bool load_content_from_strings(const std::map<std::string, std::string>& files, 
       loader.read_wave_set(o, stem);
     } else if (category == "falling") {  // M2.10
       loader.read_falling(o, stem);
+    } else if (category == "enemy_planets") {  // M4.2
+      loader.read_enemy_planet(o, stem);
     } else {
       errors.push_back(kv.first + ": unknown content category '" + category + "'");
     }

@@ -38,6 +38,7 @@ enum class EventType : uint8_t {
   EnemySplit,    // a = enemy type that split, b = child type, x/y = where, value = children spawned
   AimChanged,       // M2.11: a = site, b = building index, x = new aim offset (rad), value = cost paid
   WeakPointHit,     // M2.4: a = enemy type, b = building index of the shot, x/y, value = damage
+  EnemyPlanetDestroyed,  // M4.2: a = enemy planet index (World::enemyPlanets), b = its def, x/y = where
   Count
 };
 

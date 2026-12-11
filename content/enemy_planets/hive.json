@@ -1,0 +1,10 @@
+{
+  "id": "hive",
+  "name": "Hive",
+  "hp": 400,
+  "shield": 0,
+  "dim": 0.85,
+  "radius": 170,
+  "favors": ["drifter_green", "dart"],
+  "visual": { "shape": "circle", "color": "enemy_planet.hive" }
+}

@@ -2,6 +2,7 @@
 
 #include "sim/hash.h"
 #include "sim/mathx.h"
+#include "systems/sectors.h"
 #include "systems/sun.h"
 
 namespace orbitfall {
@@ -104,6 +105,7 @@ void initWorld(World& world, const SimConfig& config) {
   world.focus.reserve(kMaxFocusPoints);  // M2.11
   world.channel = 0.0f;
   world.rng.seed(config.seed);
+  initSector(world);  // M4.2: after the RNG is seeded (layout jitter draws from it)
   world.commandsApplied = 0;
   world.commandDigest = 0;
   // Re-reserve only when the capacity changes, so a restart does not allocate.
@@ -205,6 +207,18 @@ uint64_t hashWorld(const World& world) {
   world.enemies.hashInto(h);
   world.projectiles.hashInto(h);
   world.falling.hashInto(h);
+  // M4.2: only runs with a sector hash it, so other runs keep their hashes.
+  if (world.enemyPlanetCount > 0) h.add(world.enemyPlanetCount);
+  for (uint32_t i = 0; i < world.enemyPlanetCount; ++i) {
+    const EnemyPlanetState& p = world.enemyPlanets[i];
+    h.add(p.def);
+    h.add(p.lane);
+    h.add(p.x);
+    h.add(p.y);
+    h.add(p.hp);
+    h.add(p.shield);
+    h.add(p.alive);
+  }
   return h.state;
 }
 

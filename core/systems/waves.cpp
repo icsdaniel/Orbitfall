@@ -6,6 +6,7 @@
 #include "sim/sim.h"
 #include "systems/enemies.h"
 #include "systems/falling.h"
+#include "systems/sectors.h"
 #include "systems/shadows.h"
 #include "systems/sun.h"
 #include "systems/systems.h"
@@ -41,6 +42,10 @@ void spawners(World& world, float dt) {
   for (size_t s = 0; s < wave->spawns.size(); ++s) {
     const SpawnDef& spawn = wave->spawns[s];
     uint16_t& done = world.spawned[s];
+    if (!laneOpen(world, spawn.lane)) {  // M4.2: a destroyed planet's lane sends nothing more
+      done = static_cast<uint16_t>(spawn.count);
+      continue;
+    }
     while (done < spawn.count && world.waveTime >= spawnTime(*wave, spawn.count, done)) {
       spawnEnemy(world, spawn.enemy, spawn.lane);  // a full pool drops the unit (overflowCount)
       ++done;
@@ -113,6 +118,7 @@ std::vector<WaveForecast> forecast(const World& world, int count) {
     f.exact = static_cast<int>(k) < view.exactAhead;
     if (static_cast<int>(k) < view.iconsAhead || f.exact) {
       for (const SpawnDef& spawn : wave.spawns) {
+        if (!laneOpen(world, spawn.lane)) continue;  // M4.2: its planet is destroyed
         const EnemyDef& def = world.content->enemies[static_cast<size_t>(spawn.enemy)];
         ForecastEntry e;
         e.lane = spawn.lane;

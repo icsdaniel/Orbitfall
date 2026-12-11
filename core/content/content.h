@@ -20,6 +20,8 @@ inline constexpr float kHardMinDamageMult = 0.25f;
 inline constexpr float kMaxAimOffsetDeg = 60.0f;
 // M2.6: a slow never takes more than this fraction of an enemy's speed.
 inline constexpr float kMaxSlow = 0.9f;
+// M4.2: enemy planets per sector (World keeps them in a fixed array).
+inline constexpr int kMaxEnemyPlanets = 8;
 
 enum class Shape : uint8_t { Circle, Triangle, Square, Hexagon, Star, Diamond, Disc };
 // Support (M2.1): a building that neither shoots nor earns, e.g. an aura source.
@@ -398,6 +400,29 @@ struct WaveDef {
   ForecastDef forecast;
 };
 
+// M4.2 enemy planet (content/enemy_planets/*.json). While alive it multiplies
+// the beam strength by `dim`; it is damaged shield first, then HP.
+struct EnemyPlanetDef {
+  std::string id;
+  std::string name;  // display name (defaults to the id)
+  float hp = 0.0f;
+  float shield = 0.0f;   // absorbed before HP; never regenerates (M4.2)
+  float dim = 1.0f;      // beam multiplier while alive, (0, 1]
+  float radius = 0.0f;   // world units; also its shadow disc
+  std::vector<int> favors;  // enemy indices it favours (Sector view icons, M4.3 weights)
+  VisualDef visual;
+};
+
+// M4.2: one enemy planet of a wave set's sector. It sits on its lane's bearing
+// `distance` (+- a seeded `distanceJitter`) from the home planet and owns the
+// lane: the wave set's spawns on that lane come from it.
+struct SectorPlanetDef {
+  int planet = kNoIndex;  // index into ContentDB::enemyPlanets
+  int lane = kNoIndex;    // index into the wave set's planet lanes
+  float distance = 0.0f;
+  float distanceJitter = 0.0f;
+};
+
 struct WaveSetDef {  // one file under content/waves/
   std::string id;
   int planet = kNoIndex;
@@ -405,6 +430,7 @@ struct WaveSetDef {  // one file under content/waves/
   float autoStartSeconds = 0.0f;  // 0 = off
   float startStardust = -1.0f;    // M2.10: < 0 = the planet's startStardust (demo sets may start richer)
   std::vector<WaveDef> waves;
+  std::vector<SectorPlanetDef> sector;  // M4.2: empty = no enemy planets (every lane always sends)
 };
 
 // M2.7 instability (rules.json "instability", optional; without it drills
@@ -476,6 +502,8 @@ struct RulesDef {  // content/rules.json: global tunables
   // M2.4: true = only shots from precision towers (the Lance) can hit a weak
   // point; every other tower's hits on a weak-point enemy are body hits.
   bool weakPointPrecisionOnly = true;
+  // M4.2: the product of the living enemy planets' dim factors never goes below this.
+  float beamDimFloor = 0.2f;
 };
 
 struct ContentDB {
@@ -487,6 +515,7 @@ struct ContentDB {
   std::vector<EnemyDef> enemies;
   std::vector<WaveSetDef> waveSets;
   std::vector<FallingDef> falling;  // M2.10
+  std::vector<EnemyPlanetDef> enemyPlanets;  // M4.2
 
   // id -> index, kNoIndex when unknown.
   int planet_index(const std::string& id) const { return lookup(planetIds, id); }
@@ -495,6 +524,7 @@ struct ContentDB {
   int enemy_index(const std::string& id) const { return lookup(enemyIds, id); }
   int wave_set_index(const std::string& id) const { return lookup(waveSetIds, id); }
   int falling_index(const std::string& id) const { return lookup(fallingIds, id); }  // M2.10
+  int enemy_planet_index(const std::string& id) const { return lookup(enemyPlanetIds, id); }  // M4.2
 
   // Enemy indices from `enemy` down its popsInto chain, itself first
   // (drifter_green -> {green, blue, red}). Empty for an invalid index.
@@ -507,6 +537,7 @@ struct ContentDB {
 
   std::unordered_map<std::string, int> planetIds, sunIds, buildingIds, enemyIds, waveSetIds;
   std::unordered_map<std::string, int> fallingIds;  // M2.10
+  std::unordered_map<std::string, int> enemyPlanetIds;  // M4.2
 
  private:
   static int lookup(const std::unordered_map<std::string, int>& m, const std::string& id) {
