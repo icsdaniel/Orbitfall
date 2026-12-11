@@ -236,6 +236,7 @@ bool damageEnemy(World& world, uint32_t i, float damage, DamageType type, float 
       e.hp[i] = 0.0f;
       e.flags[i] |= kEnemyDead;
       if (def.splitCount > 0 && def.splitInto != kNoIndex) e.flags[i] |= kEnemySplit;  // M2.5
+      if (def.launchTotal > 0 && childrenLeft(def, e.flags[i]) > 0) e.flags[i] |= kEnemyRelease;  // M4.5
       const float bounty = def.bounty * db.rules.killBounty;
       world.emit(EventType::EnemyKilled, e.type[i], e.lane[i], e.posX[i], e.posY[i], bounty);
       if (bounty > 0.0f) addStardust(world, bounty);

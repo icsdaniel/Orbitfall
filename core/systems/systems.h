@@ -57,6 +57,9 @@ void regrow(World& world, float dt);
 // children (splitCount of splitInto, spread sideways, same lane) before
 // cleanup. Emits EnemySplit (a = type, b = child type, x/y, value = spawned).
 void splits(World& world, float dt);
+// M4.5 Carriers: launch children every launchEvery seconds while alive, and
+// release the rest when killed by damage (before cleanup removes them).
+void carriers(World& world, float dt);
 // M2.7: instability, drill heat, overheat and restart (systems/drills.h).
 void drills(World& world, float dt);
 // Removes entities flagged dead during the tick (swap-remove).

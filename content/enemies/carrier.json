@@ -1,0 +1,7 @@
+{
+  "id": "carrier", "behavior": "lane", "layers": 1, "hp": 40,
+  "speed": 16, "size": 26, "landDamage": 6, "bounty": 14,
+  "traits": [], "shadowCaster": true, "hpBar": true, "hpBarSegments": 6, "popsInto": null,
+  "launches": { "enemy": "drifter_red", "count": 2, "every": 5, "total": 8 },
+  "shape": "hexagon", "visual": { "color": "enemy.carrier" }
+}

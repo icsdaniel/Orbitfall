@@ -5,6 +5,8 @@ extends Control
 ## the forecast's icons. Counts show where the forecast gives them (the next
 ## wave, or a scouted planet's waves); elsewhere "?" (icons only). It shows only
 ## what get_forecast returns, so it never lies.
+## M4.5: a veiled lane's hidden entry is a "?" icon with "veiled"; a boss entry
+## carries the crown.
 
 const ROWS: int = 3
 const ROW_H: float = 34.0
@@ -29,7 +31,8 @@ static func rows_for(forecast: Array[Dictionary], index: int, in_wave: bool) -> 
 		var entries: Array[Dictionary] = []
 		for entry: Dictionary in wave.get("entries", []):
 			if int(entry.get("source", -1)) == index and not bool(entry.get("volley", false)):
-				entries.append({"enemy": entry.get("enemy", -1), "count": int(entry.get("count", -1))})
+				entries.append({"enemy": entry.get("enemy", -1), "count": int(entry.get("count", -1)),
+					"hidden": bool(entry.get("hidden", false)), "boss": bool(entry.get("boss", false))})
 		var tag: String = ("now" if in_wave else "next") if k == 0 else "in %d" % (k + 1)
 		out.append({"wave": int(wave.get("wave", 0)), "tag": tag, "entries": entries})
 	return out
@@ -93,7 +96,15 @@ func _draw() -> void:
 		for i: int in entries.size():
 			var e: Dictionary = entries[i]
 			var x: float = LABEL_W + ICON_W * i
+			if bool(e.get("hidden", false)):  # M4.5 Veil
+				draw_arc(Vector2(x + ICON_R + 2.0, y + ROW_H * 0.5), ICON_R, 0.0, TAU, 20, Palette.TEXT_DIM, 1.5, true)
+				draw_string(font, Vector2(x + ICON_R - 3.0, y + 23.0), "?", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, Palette.TEXT)
+				draw_string(font, Vector2(x + 2.0 * ICON_R + 6.0, y + 23.0), "veiled",
+					HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, Palette.TEXT_DIM)
+				continue
 			draw_enemy(self, find_def(_defs, e["enemy"]), Vector2(x + ICON_R + 2.0, y + ROW_H * 0.5), ICON_R)
+			if bool(e.get("boss", false)):
+				ForecastStrip.draw_boss_crown(self, Vector2(x + ICON_R + 2.0, y + 4.0), 6.0)
 			var count: int = int(e["count"])
 			draw_string(font, Vector2(x + 2.0 * ICON_R + 6.0, y + 23.0),
 				"x%d" % count if count >= 0 else "?", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17,

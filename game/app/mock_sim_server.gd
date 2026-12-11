@@ -1011,6 +1011,10 @@ func get_large_units() -> Array[Dictionary]:
 				# M2.3 (the mock does not simulate shields: up until the unit dies).
 				"segments": int(def["hp_bar_segments"]),
 				"shield_frac": 1.0 if float(def["shield"]) > 0.0 else 0.0,
+				# M4.5 (the mock never launches: every child stays aboard).
+				"children": int((def.get("launches", {}) as Dictionary).get("total", 0)),
+				"children_max": int((def.get("launches", {}) as Dictionary).get("total", 0)),
+				"boss": bool(def.get("boss", false)),
 			})
 	return out
 
@@ -2448,6 +2452,17 @@ func _load_json_content(errors: PackedStringArray) -> void:
 			if float(e["shield"]) > 0.0:
 				e["traits"] = int(e["traits"]) | (1 << TRAIT_IDS.find("shielded"))
 			e["hp_bar_segments"] = int(d.get("hpBarSegments", 1))
+			# M4.5: bosses (always with an HP bar) and a Carrier's launches.
+			e["boss"] = d.get("boss") is Dictionary
+			if bool(e["boss"]):
+				e["hp_bar"] = true
+				e["name"] = str((d["boss"] as Dictionary).get("name", e.get("name", "")))
+			var launches: Dictionary = d.get("launches", {}) if d.get("launches") is Dictionary else {}
+			e["launches"] = {}
+			if not launches.is_empty():
+				e["launches"] = {"enemy": -1, "count": int(launches.get("count", 0)),
+					"every": float(launches.get("every", 0.0)), "total": int(launches.get("total", 0))}
+				e["traits"] = int(e["traits"]) | (1 << TRAIT_IDS.find("carrier"))
 			e["damage_mult"] = _type_mults(d.get("damageMult"))
 			# M2.4 (the mock does not simulate weak-point damage, only the hint).
 			if d.get("weakPoint") is Dictionary:

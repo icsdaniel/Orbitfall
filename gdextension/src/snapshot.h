@@ -75,6 +75,10 @@ struct LargeUnit {
   // M2.3: segmented HP bar and the shield still up, as a fraction of the full shield.
   int32_t segments = 1;
   float shieldFrac = 0.0f;
+  // M4.5: children a Carrier (or launching boss) still holds, of its total; a boss.
+  int32_t children = 0;
+  int32_t childrenMax = 0;
+  bool boss = false;
 };
 
 inline constexpr uint32_t kMaxShadePairs = 256;
@@ -151,6 +155,10 @@ struct Snapshot {
   // --- M4.2 sector ---
   orbitfall::EnemyPlanetState enemyPlanets[orbitfall::kMaxEnemyPlanets];
   uint32_t enemyPlanetCount = 0;
+  // M4.5 gimmicks, derived: the Hive count multiplier its HP gives now, and
+  // whether the Veil hides its lane for the next wave (not scouted through it).
+  float enemyPlanetSpawnMult[orbitfall::kMaxEnemyPlanets] = {};
+  bool enemyPlanetHidden[orbitfall::kMaxEnemyPlanets] = {};
   float beamDimming = 1.0f;
   float sectorRadius = 0.0f;
   // --- M4.4 Siege Cannon and endless ---
@@ -229,7 +237,12 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   s.beamStrength = w.beamStrength;
   s.beamDimming = w.beamDimming;  // M4.2
   s.enemyPlanetCount = w.enemyPlanetCount;
-  for (uint32_t i = 0; i < w.enemyPlanetCount; ++i) s.enemyPlanets[i] = w.enemyPlanets[i];
+  const size_t nextWave = w.waveIndex + (w.phase == Phase::Wave ? 1u : 0u);
+  for (uint32_t i = 0; i < w.enemyPlanetCount; ++i) {
+    s.enemyPlanets[i] = w.enemyPlanets[i];
+    s.enemyPlanetSpawnMult[i] = orbitfall::planetSpawnMult(w, static_cast<int>(i));  // M4.5
+    s.enemyPlanetHidden[i] = !w.endless && orbitfall::planetVeiled(w, static_cast<int>(i), nextWave);
+  }
   s.sectorRadius = orbitfall::sectorRadius(w);
   // M4.4
   s.hasSiegeHint = siegeHint(w, s.siegeHint);
@@ -348,6 +361,9 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
       u.hpFrac = frac < 0.0f ? 0.0f : (frac > 1.0f ? 1.0f : frac);
       u.segments = def.hpBarSegments;
       u.shieldFrac = def.shield > 0.0f ? e.shield[i] / def.shield : 0.0f;
+      u.children = childrenLeft(def, e.flags[i]);  // M4.5
+      u.childrenMax = def.launchTotal;
+      u.boss = def.boss;
       ShadeInterval ignored;
       u.shadow = def.shadowCaster && casterInterval(u.x, u.y, def.size, sx, sy, w.planet->radius, ignored);
       s.largeUnits.push_back(u);

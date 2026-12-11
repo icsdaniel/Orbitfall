@@ -6,6 +6,8 @@
   "dim": 0.85,
   "reward": 150,
   "radius": 170,
+  "spawnCurve": [[0, 2.0], [0.5, 1.5], [1, 1.0]],
+  "boss": "hive_queen",
   "spawnTable": [
     { "enemy": "drifter_green", "weight": 45 },
     { "enemy": "dart", "weight": 35 },

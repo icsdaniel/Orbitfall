@@ -47,6 +47,8 @@ void initWorld(World& world, const SimConfig& config) {
     }
     if (planet >= 0 && planet < static_cast<int>(db->planets.size())) {
       world.planet = &db->planets[static_cast<size_t>(planet)];
+      // M4.5: a wave set with extra lanes plays on its host copy of the planet.
+      if (hasSet) world.planet = db->waveSets[static_cast<size_t>(config.waveSet)].host(db->planets, planet);
     }
     if (hasSet) world.waveSet = &db->waveSets[static_cast<size_t>(config.waveSet)];
     const int sun = hasSet ? db->waveSets[static_cast<size_t>(config.waveSet)].sun : config.sun;
@@ -226,6 +228,8 @@ uint64_t hashWorld(const World& world) {
     h.add(p.shield);
     h.add(p.alive);
     h.add(p.scoutedThrough);  // M4.3
+    h.add(p.calm);  // M4.5
+    h.add(p.spawnMult);
   }
   if (world.rolledFromTables) {  // M4.3: only runs with planet budgets, so other runs keep their hashes
     for (const SpawnDef& sp : world.rolledSpawns) {

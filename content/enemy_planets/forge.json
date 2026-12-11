@@ -6,10 +6,13 @@
   "dim": 0.85,
   "reward": 150,
   "radius": 130,
+  "shell": { "aboveHp": 0.5, "damageMult": 0.5 },
+  "boss": "forge_titan",
   "spawnTable": [
     { "enemy": "brick", "weight": 50 },
     { "enemy": "drifter_blue", "weight": 25 },
-    { "enemy": "drifter_green", "weight": 25 }
+    { "enemy": "drifter_green", "weight": 25 },
+    { "enemy": "carrier", "weight": 6 }
   ],
   "visual": { "shape": "circle", "color": "enemy_planet.forge" }
 }

@@ -107,8 +107,8 @@ TEST_CASE("every shipped content file loads with zero errors") {
   CHECK(db.planets.size() == 3);  // M2.8: small, medium, large
   CHECK(db.suns.size() == 1);
   CHECK(db.buildings.size() == 14);  // M4.4: + siege_cannon; M2.4: + lance; M2.10: + shield; M2.7: + drill, cooler; M2.6: + flak, railgun, cryo, radar, amplifier, sun_lens
-  CHECK(db.enemies.size() == 15);   // M2.4: + bulwark; M2.10: + bomber; M2.5: + brick, phantom, bubble, ember, spore x3, splitter
-  CHECK(db.waveSets.size() == 6);   // M2.4: + trial_bulwark; M2.10: + the m2_storm demo set; M2.5: + m2_bestiary; M2.11: + m2_swarm; M4.2: + m4_sector
+  CHECK(db.enemies.size() == 20);   // M4.5: + carrier and four bosses; M2.4: + bulwark; M2.10: + bomber; M2.5: + brick, phantom, bubble, ember, spore x3, splitter
+  CHECK(db.waveSets.size() == 7);   // M4.5: + m4_sector4; M2.4: + trial_bulwark; M2.10: + the m2_storm demo set; M2.5: + m2_bestiary; M2.11: + m2_swarm; M4.2: + m4_sector
   CHECK(db.falling.size() == 2);    // M2.10: meteor, bomb
   CHECK(db.wave_set_index("m1") == 0);  // the M1 run stays wave set 0
 }
@@ -275,9 +275,10 @@ TEST_CASE("dart and eclipser match BRIEF 8.2 and the M1 balance pass") {
   CHECK(e.hover.spawnRadius == doctest::Approx(600));
   CHECK(e.hover.spawnJitter == doctest::Approx(6 * kDeg));
 
-  // Drifters cast no shadow; only the Eclipser does in M1.
+  // Drifters cast no shadow; only the Eclipser does in M1 (M4.5: and the
+  // large units, Carrier and bosses).
   int casters = 0;
-  for (const EnemyDef& en : db.enemies) casters += en.shadowCaster ? 1 : 0;
+  for (const EnemyDef& en : db.enemies) casters += en.shadowCaster && !en.boss && en.launchTotal == 0 ? 1 : 0;
   CHECK(casters == 1);
 }
 

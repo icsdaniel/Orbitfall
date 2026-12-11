@@ -1,0 +1,17 @@
+{
+  "id": "veil",
+  "name": "Veil",
+  "hp": 350,
+  "shield": 0,
+  "dim": 0.85,
+  "reward": 150,
+  "radius": 140,
+  "veiled": true,
+  "boss": "veil_wraith",
+  "spawnTable": [
+    { "enemy": "phantom", "weight": 50 },
+    { "enemy": "drifter_blue", "weight": 30 },
+    { "enemy": "dart", "weight": 20 }
+  ],
+  "visual": { "shape": "circle", "color": "enemy_planet.veil" }
+}
