@@ -35,6 +35,8 @@ const NAMED: Dictionary[String, Color] = {
 	"falling.meteor": Color(1.0, 0.62, 0.32),  # M2.10
 	"falling.bomb": Color(0.95, 0.30, 0.45),  # M2.10
 	"enemy.bomber": Color(0.80, 0.45, 0.25),  # M2.10
+	"enemy_planet.forge": Color(0.92, 0.38, 0.22),  # M4.1 mock sector
+	"enemy_planet.hive": Color(0.70, 0.40, 0.95),
 }
 const SHAPE_NAMES: Dictionary[String, int] = {
 	"circle": 0, "triangle": 1, "square": 2, "hexagon": 3, "star": 4,

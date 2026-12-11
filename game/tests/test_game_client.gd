@@ -177,7 +177,7 @@ func test_view_button_toggles_and_names_the_other_view() -> void:
 	game.hud.view_button.pressed.emit()
 	assert_int(game.bands.band).is_equal(BandController.Band.ORBIT)
 	game.hud.refresh()
-	assert_str(game.hud.view_button.text).is_equal("BUILD")
+	assert_str(game.hud.view_button.text).is_equal("MAP")  # M4.1: it cycles
 
 
 func test_ghost_arc_rotates_with_the_planet() -> void:
@@ -365,6 +365,7 @@ func test_hud_shows_stardust_hp_wave_and_start_wave_button() -> void:
 func test_lit_panel_income_shows_in_the_hud() -> void:
 	var game: Game = _make_game()
 	var sim: MockSimServer = game.sim as MockSimServer
+	sim.debug_set_sector(false)  # M4.1: the mock sector's planets dim the beam
 	var panel: int = _building(game, "panel")
 	sim.place_building(0, panel, 0.0)  # under the sun at bearing 0
 	sim.place_building(18, panel, 0.0)  # night side

@@ -10,6 +10,12 @@
     "pinchSwitchFactor": 1.15,
     "autoSwitch": 1,
     "fadeWidth": 0.35,
+    "mapInsetTopPx": 175,
+    "mapInsetBottomPx": 200,
+    "mapInsetSidePx": 40,
+    "mapPadding": 220,
+    "mapMinRadius": 900,
+    "mapTransitionSeconds": 0.6,
     "startBand": "surface"
   },
   "time": { "normalTimeScale": 1.0 },

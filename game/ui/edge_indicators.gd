@@ -5,10 +5,17 @@ extends Control
 ## M2.10: also a diamond with the seconds to impact for each warned falling object
 ## (inside the warning lead, ~3 s) that is still off screen: red when it will hit
 ## the planet, cyan when a shield covers it.
+## M4.1: in the Watch view, a disc in each off-screen enemy planet's colour with its
+## name and light share; tapping one opens Map on it (Game, planet_marker_at).
 
 var sim: Node
 var camera: OrbitCamera
+var bands: BandController
 const INSET: float = 34.0
+const PLANET_PICK_PX: float = 34.0
+## Enemy planet markers stay clear of the top bar, forecast and bottom buttons.
+const PLANET_INSET_TOP: float = 175.0
+const PLANET_INSET_BOTTOM: float = 150.0
 
 
 func _init() -> void:
@@ -54,9 +61,40 @@ func falling_markers() -> Array[Dictionary]:
 	return out
 
 
+## M4.1: off-screen enemy planets while in Watch: [{index, at, dir, planet}].
+func planet_markers() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if sim == null or camera == null or bands == null:
+		return out
+	if bands.band != BandController.Band.ORBIT or bands.map_weight > 0.5:
+		return out
+	var inner: Rect2 = Rect2(Vector2.ZERO, size).grow(-INSET)
+	var clear: Rect2 = Rect2(INSET, PLANET_INSET_TOP,
+		size.x - 2.0 * INSET, size.y - PLANET_INSET_TOP - PLANET_INSET_BOTTOM)
+	for p: Dictionary in MapOverlay.fetch_planets(sim):
+		var screen: Vector2 = world_to_screen(MapOverlay.planet_world(p))
+		if inner.has_point(screen):
+			continue
+		var dir: Vector2 = (screen - size * 0.5).normalized()
+		out.append({"index": int(p.get("index", -1)),
+			"at": MapOverlay.ray_to_rect(clear.get_center(), dir, clear), "dir": dir, "planet": p})
+	return out
+
+
+## Index of the enemy planet whose edge marker is under a screen point, or -1.
+func planet_marker_at(screen: Vector2) -> int:
+	for marker: Dictionary in planet_markers():
+		var at: Vector2 = marker["at"]
+		var dir: Vector2 = marker["dir"]
+		if screen.distance_to(at - dir * 10.0) <= PLANET_PICK_PX:
+			return int(marker["index"])
+	return -1
+
+
 func _draw() -> void:
 	if sim == null or camera == null:
 		return
+	_draw_planets()  # M4.1
 	_draw_falling()  # M2.10
 	var units: Array[Dictionary] = sim.get_large_units()
 	var inner: Rect2 = Rect2(Vector2.ZERO, size).grow(-INSET)
@@ -78,6 +116,27 @@ func _draw() -> void:
 		draw_arc(at - dir * 8.0, 15.0, 0.0, TAU, 24, color, 2.5, true)
 		draw_colored_polygon(PackedVector2Array(
 			[at + dir * 20.0, at + dir * 6.0 + side * 10.0, at + dir * 6.0 - side * 10.0]), color)
+
+
+func _draw_planets() -> void:
+	var font: Font = ThemeDB.fallback_font
+	for marker: Dictionary in planet_markers():
+		var at: Vector2 = marker["at"]
+		var dir: Vector2 = marker["dir"]
+		var p: Dictionary = marker["planet"]
+		var alive: bool = bool(p.get("alive", true))
+		var color: Color = Palette.named(str(p.get("color_key", "")))
+		if not alive:
+			color = color.darkened(0.6)
+		var c: Vector2 = at - dir * 10.0
+		var side: Vector2 = dir.orthogonal()
+		draw_circle(c, 17.0, Color(0.0, 0.0, 0.0, 0.85))
+		draw_circle(c, 12.0, color)
+		draw_colored_polygon(PackedVector2Array(
+			[at + dir * 16.0, at + dir * 6.0 + side * 8.0, at + dir * 6.0 - side * 8.0]), color)
+		var label_at: Vector2 = c - dir * (34.0 + 70.0 * absf(dir.x)) + Vector2(-80.0, 6.0)
+		draw_string(font, label_at, "%s  %s" % [str(p.get("name", "?")), MapOverlay.dim_text(p)],
+			HORIZONTAL_ALIGNMENT_CENTER, 160.0, 15, Palette.TEXT if alive else Palette.TEXT_DIM)
 
 
 func _draw_falling() -> void:
