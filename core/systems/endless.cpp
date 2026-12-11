@@ -30,6 +30,35 @@ int spawnCountNow(const World& world, int count) {
   return loopSpawnCount(world.content->rules, count, world.waveLoop);
 }
 
+uint32_t runWaveNumber(const World& world, size_t index, uint32_t loopsAhead) {
+  return (world.waveLoop + loopsAhead) * world.waveCount() + static_cast<uint32_t>(index) + 1u;
+}
+
+int enrageAfterWaves(const World& world) {
+  if (world.content == nullptr || world.waveSet == nullptr || world.enemyPlanetCount == 0 || world.endless) return 0;
+  const int after = world.waveSet->enrageAfterWaves >= 0 ? world.waveSet->enrageAfterWaves
+                                                          : world.content->rules.enrage.afterWaves;
+  return after > 0 ? after : 0;
+}
+
+uint32_t enrageSteps(const World& world, size_t index, uint32_t loopsAhead) {
+  const int after = enrageAfterWaves(world);
+  if (after <= 0) return 0;
+  const uint32_t n = runWaveNumber(world, index, loopsAhead);
+  return n > static_cast<uint32_t>(after) ? n - static_cast<uint32_t>(after) : 0u;
+}
+
+float enrageCountMult(const RulesDef& rules, uint32_t steps) { return powLoop(rules.enrage.countMultPerWave, steps); }
+float enrageToughnessMult(const RulesDef& rules, uint32_t steps) {
+  return powLoop(rules.enrage.toughnessMultPerWave, steps);
+}
+
+float waveToughness(const World& world, size_t index) {
+  if (world.content == nullptr) return 1.0f;
+  const RulesDef& rules = world.content->rules;
+  return loopHpMult(rules, world.waveLoop) * enrageToughnessMult(rules, enrageSteps(world, index));
+}
+
 bool wavesLoop(const World& world) { return world.endless || world.enemyPlanetCount > 0; }
 
 void nextLoop(World& world) {

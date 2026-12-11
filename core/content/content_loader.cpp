@@ -397,6 +397,14 @@ struct Loader {
         en.num("countMultPerLoop", r.endless.countMultPerLoop, Range{1.0, false, 10.0});
       }
     }
+    if (o.has("enrage")) {  // M4.7 { "afterWaves", "countMultPerWave", "toughnessMultPerWave" }
+      const Obj en = o.object("enrage");
+      if (en.valid()) {
+        en.integer("afterWaves", r.enrage.afterWaves, Range{0.0, false, 10000.0});
+        en.num("countMultPerWave", r.enrage.countMultPerWave, Range{1.0, false, 10.0});
+        en.num("toughnessMultPerWave", r.enrage.toughnessMultPerWave, Range{1.0, false, 10.0});
+      }
+    }
   }
 
   // M2.11 "aim": { "offsetsDeg": [-60, -30, 0, 30, 60], "reaimCostFrac",
@@ -1131,6 +1139,8 @@ struct Loader {
           pw.sector.push_back(std::move(ps));
         }
       }
+      if (sec.valid() && sec.has("enrageAfterWaves"))  // M4.7
+        sec.integer("enrageAfterWaves", ws.enrageAfterWaves, Range{1.0, false, 10000.0});
     }
     if (const Value* waves = o.array("waves")) {
       if (waves->array.empty()) o.field_error("waves", "must not be empty");

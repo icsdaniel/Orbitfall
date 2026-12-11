@@ -36,6 +36,27 @@ bool wavesLoop(const World& world);
 // toughness updated, M4.3 scouting shifted back by one wave set). Emits nothing.
 void nextLoop(World& world);
 
+// --- M4.7 enrage (rules.enrage, run pacing) ---
+// A sector run that outlasts its pacing target enrages: wave number n of the
+// run (1-based, every loop counted) is enraged by max(0, n - afterWaves)
+// steps while enemy planets live (never in endless, never without a sector,
+// never when afterWaves is 0). Each step multiplies the living planets'
+// budget counts by countMultPerWave and enemy toughness by
+// toughnessMultPerWave. The forecast and the spawner read the same helpers.
+
+// The run's 1-based wave number of wave `index`, `loopsAhead` loops past the
+// current one.
+uint32_t runWaveNumber(const World& world, size_t index, uint32_t loopsAhead = 0);
+// Waves after which this run enrages (0 = never).
+int enrageAfterWaves(const World& world);
+// Enrage steps of wave `index`, `loopsAhead` loops on (0 = not enraged).
+uint32_t enrageSteps(const World& world, size_t index, uint32_t loopsAhead = 0);
+// countMultPerWave^steps and toughnessMultPerWave^steps.
+float enrageCountMult(const RulesDef& rules, uint32_t steps);
+float enrageToughnessMult(const RulesDef& rules, uint32_t steps);
+// Toughness of wave `index` in the current loop: the loop's times its enrage.
+float waveToughness(const World& world, size_t index);
+
 // M4.4 win: called when an enemy planet dies. With every planet of the sector
 // dead the run is Won (Victory, a = wave index) whatever wave it is.
 void checkSectorVictory(World& world);

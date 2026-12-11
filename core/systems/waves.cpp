@@ -29,6 +29,7 @@ bool startWave(World& world) {
   world.waveTime = 0.0f;
   world.intermissionTime = 0.0f;
   world.lightMult = wave->lightMult;
+  world.enemyToughness = waveToughness(world, world.waveIndex);  // M4.4 loop x M4.7 enrage
   freezePlanetSpawnMults(world);  // M4.5 Hive: this wave's counts follow the HP it starts at
   advanceOrbitClock(world, *wave);  // M4.6 Comet: this wave's spawn window runs the orbit
   for (uint16_t& n : world.spawned) n = 0;
@@ -46,7 +47,7 @@ void spawners(World& world, float dt) {
   for (size_t s = 0; s < spawns.size(); ++s) {
     const SpawnDef& spawn = spawns[s];
     uint16_t& done = world.spawned[s];
-    const int count = entryCount(world, spawn, 0, true);  // M4.4 per loop, M4.5 Hive
+    const int count = entryCount(world, spawn, world.waveIndex, 0, true);  // M4.4 per loop, M4.5 Hive, M4.7 enrage
     if (!laneOpen(world, spawn.lane)) {  // M4.2: a destroyed planet's lane sends nothing more
       done = static_cast<uint16_t>(count);
       continue;
@@ -86,7 +87,7 @@ void waveFlow(World& world, float /*dt*/) {
   if (wave == nullptr || world.enemies.count > 0 || world.falling.count > 0) return;
   const SpawnSpan spawns = world.waveSpawns(world.waveIndex);  // M4.3
   for (size_t s = 0; s < spawns.size(); ++s) {
-    if (world.spawned[s] < entryCount(world, spawns[s], 0, true)) return;  // M4.4 / M4.5 scaled
+    if (world.spawned[s] < entryCount(world, spawns[s], world.waveIndex, 0, true)) return;  // M4.4 / M4.5 / M4.7 scaled
   }
   for (size_t v = 0; v < wave->volleys.size(); ++v) {  // M2.10
     if (world.volleysSpawned[v] < wave->volleys[v].count) return;
@@ -120,6 +121,12 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
   f.loop = static_cast<int>(world.waveLoop + loopsAhead);  // M4.4
   f.lightMult = wave.lightMult;
   f.exact = exact;
+  // M4.7: enrage steps and the toughness the wave's enemies will have.
+  f.enrage = static_cast<int>(enrageSteps(world, index, loopsAhead));
+  if (world.content != nullptr) {
+    f.toughness = loopHpMult(world.content->rules, world.waveLoop + loopsAhead) *
+                  enrageToughnessMult(world.content->rules, static_cast<uint32_t>(f.enrage));
+  }
   if (!icons && !exact) return f;
   // M4.4: scouting counts waves on from the current loop (see nextLoop).
   const size_t scoutWave = index + static_cast<size_t>(loopsAhead) * world.waveSet->waves.size();
@@ -155,7 +162,7 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
     }
     e.enemy = spawn.enemy;
     e.boss = def.boss;
-    const int units = entryCount(world, spawn, loopsAhead, live);  // M4.4 loops, M4.5 Hive
+    const int units = entryCount(world, spawn, index, loopsAhead, live);  // M4.4 loops, M4.5 Hive, M4.7 enrage
     e.bigLaunch = spawn.bigLaunch;  // M4.6: fixed by data, so its count always shows
     e.count = exact || spawn.bigLaunch || planetScouted(world, e.source, scoutWave) ? units : -1;
     e.shadowCaster = def.shadowCaster;
@@ -203,13 +210,16 @@ std::vector<WaveForecast> forecast(const World& world, int count) {
   return out;
 }
 
-int entryCount(const World& world, const SpawnDef& spawn, uint32_t loopsAhead, bool live) {
+int entryCount(const World& world, const SpawnDef& spawn, size_t index, uint32_t loopsAhead, bool live) {
   if (world.content == nullptr) return spawn.count;
   const int n = loopSpawnCount(world.content->rules, spawn.count, world.waveLoop + loopsAhead);
   if (spawn.planet == kNoIndex || n <= 0) return n;  // authored entries (and bosses) are never scaled
   const int owner = lanePlanet(world, spawn.lane);
   if (owner == kNoIndex || !world.enemyPlanets[owner].alive) return n;
-  const float mult = live ? world.enemyPlanets[owner].spawnMult : planetSpawnMult(world, owner);
+  float mult = live ? world.enemyPlanets[owner].spawnMult : planetSpawnMult(world, owner);
+  // M4.7: an enraged wave's budgets grow with every step.
+  const uint32_t steps = enrageSteps(world, index, loopsAhead);
+  if (steps > 0) mult *= enrageCountMult(world.content->rules, steps);
   if (mult == 1.0f) return n;
   const float scaled = static_cast<float>(n) * mult + 0.5f;
   if (!(scaled < 65535.0f)) return 65535;
