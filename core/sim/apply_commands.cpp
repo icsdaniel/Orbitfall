@@ -3,6 +3,7 @@
 #include "sim/pipeline.h"
 #include "sim/world.h"
 #include "systems/buildings.h"
+#include "systems/sectors.h"
 #include "systems/towers.h"
 #include "systems/upgrades.h"
 #include "systems/waves.h"
@@ -68,6 +69,10 @@ void apply(World& world, const Command& c) {
       break;
     case CommandType::ActivateBuilding:  // M2.6
       if (!runOver(world, c)) activateBuilding(world, c.slot);
+      break;
+    case CommandType::DebugDamageEnemyPlanet:  // M4.2
+      if (!runOver(world, c) && c.slot >= 0 && isFinite(c.value))
+        damageEnemyPlanet(world, static_cast<uint32_t>(c.slot), c.value);
       break;
     case CommandType::StartWave:
       if (world.content != nullptr && !startWave(world)) {

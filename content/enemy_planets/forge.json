@@ -1,0 +1,10 @@
+{
+  "id": "forge",
+  "name": "Forge",
+  "hp": 300,
+  "shield": 100,
+  "dim": 0.85,
+  "radius": 130,
+  "favors": ["brick"],
+  "visual": { "shape": "circle", "color": "enemy_planet.forge" }
+}

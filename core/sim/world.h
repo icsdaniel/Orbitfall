@@ -131,6 +131,17 @@ struct AuraLink {
   float amount = 0.0f;
 };
 
+// M4.2: one enemy planet of the run's sector (World::enemyPlanets). Fixed on
+// its lane's bearing; damaged shield first, then HP (damageEnemyPlanet).
+struct EnemyPlanetState {
+  int16_t def = -1;   // index into ContentDB::enemyPlanets
+  int16_t lane = -1;  // index into the home planet's lanes
+  float x = 0.0f, y = 0.0f;  // world position (home planet at the origin)
+  float hp = 0.0f;
+  float shield = 0.0f;
+  bool alive = false;
+};
+
 struct SunPath;
 
 struct World {
@@ -160,7 +171,8 @@ struct World {
   // --- sun ---
   float sunBearing = 0.0f;       // rad in [0, 2*pi), world angle the light comes from
   float lightMult = 1.0f;        // the wave's light level
-  float beamStrength = 0.0f;     // sun baseStrength * lightMult, set by sunlight
+  float beamStrength = 0.0f;     // sun baseStrength * lightMult * beamDimming, set by sunlight
+  float beamDimming = 1.0f;      // M4.2: product of the living enemy planets' dim (floored), set by sunlight
   float incomePerSecond = 0.0f;  // stardust/s from lit unshaded panels right now
   float drillIncomePerSecond = 0.0f;  // M2.7: stardust/s from running drills right now
 
@@ -195,6 +207,10 @@ struct World {
 
   // True while the wave clock runs: enemies, shots, sun and income advance.
   bool running() const { return content != nullptr && planet != nullptr && phase == Phase::Wave; }
+
+  // --- M4.2 sector: enemy planets, in the wave set's sector order (hashed) ---
+  EnemyPlanetState enemyPlanets[kMaxEnemyPlanets];
+  uint32_t enemyPlanetCount = 0;
 
   // --- economy and buildings ---
   float stardust = 0.0f;

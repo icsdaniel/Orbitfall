@@ -19,6 +19,7 @@ enum class CommandType : uint8_t {
   SetTimeScale,   // value = scale (0 = pause), value2 = ease seconds (0 = instant)
   UpgradeBuilding,  // M2.2: slot, id = upgrade path index; buys that path's next tier
   ActivateBuilding, // M2.6: slot; fires the building's active ability (Sun Lens Overcharge)
+  DebugDamageEnemyPlanet,  // M4.2 (debug): slot = enemy planet index, value = damage
   Count
 };
 
@@ -88,6 +89,12 @@ inline Command upgradeBuilding(uint32_t tick, int32_t slot, int32_t path) {  // 
 inline Command activateBuilding(uint32_t tick, int32_t slot) {  // M2.6
   Command c = make(tick, CommandType::ActivateBuilding);
   c.slot = slot;
+  return c;
+}
+inline Command debugDamageEnemyPlanet(uint32_t tick, int32_t index, float amount) {  // M4.2
+  Command c = make(tick, CommandType::DebugDamageEnemyPlanet);
+  c.slot = index;
+  c.value = amount;
   return c;
 }
 }  // namespace cmd

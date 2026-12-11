@@ -251,6 +251,22 @@ class SimServer : public Node {
   // the focus point outward).
   // --- M2.11 bent aim and focus fire (end) ---
 
+  // --- M4.2 enemy planets (begin) ---
+  // One per enemy planet of the run's sector, in sector order: {index, id,
+  // name, x, y (world, home planet at the origin), radius, hp, hp_max, shield,
+  // shield_max, alive, lane (home planet lane index), dim (beam multiplier
+  // while alive), color_key (palette key), favored (enemy ids)}. Empty without
+  // a sector.
+  TypedArray<Dictionary> get_enemy_planets() const;
+  // Distance that frames every enemy planet (centre distance + radius); 0 without.
+  float get_sector_radius() const { return curr_->sectorRadius; }
+  // Product of the living planets' dim factors, floored at rules.beamDimFloor (1 without).
+  float get_beam_dimming() const { return curr_->beamDimming; }
+  // Debug command: damages enemy planet `index` (shield first, then HP);
+  // EnemyPlanetDestroyed {a: index, b: def, x/y} when it dies.
+  void debug_damage_enemy_planet(int64_t index, float amount);
+  // --- M4.2 enemy planets (end) ---
+
   // --- extras (not in CONTRACT.md) ---
   // Colours for palette keys that are not colour tiers ("enemy.eclipser"); default white.
   void set_palette(const Dictionary& colors);

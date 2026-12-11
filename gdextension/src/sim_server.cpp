@@ -16,6 +16,7 @@
 #include "sim/mathx.h"
 #include "systems/combat.h"
 #include "systems/focus.h"
+#include "systems/sectors.h"
 #include "systems/sun.h"
 #include "systems/upgrades.h"
 #include "systems/waves.h"
@@ -45,7 +46,8 @@ const char* const kEventNames[] = {
     "DrillOverheated", "DrillRestarted",  // M2.7
     "LayerRegrown", "EnemySplit",  // M2.5
     "AimChanged",  // M2.11
-    "WeakPointHit"};  // M2.4
+    "WeakPointHit",  // M2.4
+    "EnemyPlanetDestroyed"};  // M4.2
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -220,6 +222,12 @@ void SimServer::_bind_methods() {
 
   // --- M2.6 towers batch 1 ---
   ClassDB::bind_method(D_METHOD("activate_building", "slot"), &SimServer::activate_building);
+  // M4.2 enemy planets
+  ClassDB::bind_method(D_METHOD("get_enemy_planets"), &SimServer::get_enemy_planets);
+  ClassDB::bind_method(D_METHOD("get_sector_radius"), &SimServer::get_sector_radius);
+  ClassDB::bind_method(D_METHOD("get_beam_dimming"), &SimServer::get_beam_dimming);
+  ClassDB::bind_method(D_METHOD("debug_damage_enemy_planet", "index", "amount"),
+                       &SimServer::debug_damage_enemy_planet);
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
   ClassDB::bind_method(D_METHOD("get_site_actives"), &SimServer::get_site_actives);
@@ -961,6 +969,41 @@ const orbitfall::BuildingDef* slot_def(const orbitfall::ContentDB& content, cons
 }  // namespace
 
 // ---- M2.6 towers batch 1 ----------------------------------------------------
+// --- M4.2 enemy planets ---
+TypedArray<Dictionary> SimServer::get_enemy_planets() const {
+  TypedArray<Dictionary> out;
+  const Snapshot& s = *curr_;
+  for (uint32_t i = 0; i < s.enemyPlanetCount; ++i) {
+    const orbitfall::EnemyPlanetState& p = s.enemyPlanets[i];
+    if (p.def < 0 || p.def >= static_cast<int>(content_.enemyPlanets.size())) continue;
+    const orbitfall::EnemyPlanetDef& def = content_.enemyPlanets[static_cast<size_t>(p.def)];
+    Dictionary d;
+    d["index"] = static_cast<int64_t>(i);
+    d["id"] = to_gd(def.id);
+    d["name"] = to_gd(def.name);
+    d["x"] = p.x;
+    d["y"] = p.y;
+    d["radius"] = def.radius;
+    d["hp"] = p.hp;
+    d["hp_max"] = def.hp;
+    d["shield"] = p.shield;
+    d["shield_max"] = def.shield;
+    d["alive"] = p.alive;
+    d["lane"] = static_cast<int64_t>(p.lane);
+    d["dim"] = def.dim;
+    d["color_key"] = to_gd(def.visual.color);
+    PackedStringArray favored;
+    for (int e : def.favors) favored.push_back(to_gd(content_.enemies[static_cast<size_t>(e)].id));
+    d["favored"] = favored;
+    out.push_back(d);
+  }
+  return out;
+}
+
+void SimServer::debug_damage_enemy_planet(int64_t index, float amount) {
+  queue(orbitfall::cmd::debugDamageEnemyPlanet(0, static_cast<int32_t>(index), amount));
+}
+
 void SimServer::activate_building(int64_t slot) {
   queue(orbitfall::cmd::activateBuilding(0, static_cast<int32_t>(slot)));
 }
@@ -1401,6 +1444,7 @@ TypedArray<Dictionary> SimServer::get_forecast(int64_t count) {
     now.lightMult = wave.lightMult;
     now.exact = true;
     for (const orbitfall::SpawnDef& sp : wave.spawns) {
+      if (!orbitfall::laneOpen(w, sp.lane)) continue;  // M4.2: its enemy planet is destroyed
       orbitfall::ForecastEntry e;
       e.lane = sp.lane;
       e.laneBearing = w.planet->lanes[static_cast<size_t>(sp.lane)].bearing;
