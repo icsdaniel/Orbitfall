@@ -120,6 +120,7 @@ func _draw() -> void:
 
 func _draw_planets() -> void:
 	var font: Font = ThemeDB.fallback_font
+	var labels: Array[Vector2] = []  # M4.6: a Comet can pass another planet: stack their labels
 	for marker: Dictionary in planet_markers():
 		var at: Vector2 = marker["at"]
 		var dir: Vector2 = marker["dir"]
@@ -140,6 +141,14 @@ func _draw_planets() -> void:
 		var view: Rect2 = get_viewport_rect()
 		label_at.x = clampf(label_at.x, 4.0, view.size.x - 164.0)
 		label_at.y = clampf(label_at.y, 20.0, view.size.y - 6.0)
+		for guard: int in 4:
+			var clash: bool = false
+			for other: Vector2 in labels:
+				clash = clash or (absf(other.x - label_at.x) < 150.0 and absf(other.y - label_at.y) < 17.0)
+			if not clash:
+				break
+			label_at.y += -18.0 if label_at.y > view.size.y * 0.5 else 18.0
+		labels.append(label_at)
 		draw_string(font, label_at, "%s  %s" % [str(p.get("name", "?")), MapOverlay.dim_text(p)],
 			HORIZONTAL_ALIGNMENT_CENTER, 160.0, 15, Palette.TEXT if alive else Palette.TEXT_DIM)
 
