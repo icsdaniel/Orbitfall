@@ -1,0 +1,56 @@
+[
+  {
+    "path": "latest/",
+    "kind": "latest",
+    "version": "latest",
+    "commit_short": "1977e72",
+    "ref": "main",
+    "date": "2026-12-11T05:16:29Z",
+    "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/48719291234"
+  },
+  {
+    "path": "m1.1/",
+    "kind": "milestone",
+    "version": "m1.1",
+    "commit_short": "d303d35",
+    "ref": "m1.1",
+    "date": "2026-11-21T10:05:53Z",
+    "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/44892598730"
+  },
+  {
+    "path": "m1/",
+    "kind": "milestone",
+    "version": "m1",
+    "commit_short": "93f9c8b",
+    "ref": "m1",
+    "date": "2026-11-14T21:43:59Z",
+    "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/43644304509"
+  },
+  {
+    "path": "toys/d2_rotation/",
+    "kind": "toy",
+    "version": "toy-d2_rotation",
+    "commit_short": "4fb3162",
+    "ref": "m4.7-run-pacing",
+    "date": "2026-12-11T04:49:31Z",
+    "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/48715979719"
+  },
+  {
+    "path": "toys/d3_sun/",
+    "kind": "toy",
+    "version": "toy-d3_sun",
+    "commit_short": "4fb3162",
+    "ref": "m4.7-run-pacing",
+    "date": "2026-12-11T04:49:44Z",
+    "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/48715979719"
+  },
+  {
+    "path": "toys/d7_bent_aim/",
+    "kind": "toy",
+    "version": "toy-d7_bent_aim",
+    "commit_short": "4fb3162",
+    "ref": "m4.7-run-pacing",
+    "date": "2026-12-11T04:49:52Z",
+    "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/48715979719"
+  }
+]
