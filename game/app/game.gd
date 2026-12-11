@@ -4,7 +4,7 @@ extends Node2D
 ## node, or MockSimServer when the binding is missing or `--mock` is passed), the
 ## OrbitCamera, PlanetView, EntityView (BatchRenderer), InputRouter, BandController
 ## and the HUD, and turns UI intents into SimServer commands.
-## User args (after `--`): --mock, --seed=N, --band=surface|orbit, --demo (scripted
+## User args (after `--`): --mock, --seed=N, --band=surface|orbit|map, --demo (scripted
 ## mid-wave state on the mock), --demo-placement (M2.1 layout), --demo-drills (M2.7), --select=SITE, --debug, --end=won|lost (mock),
 ## --screenshot PATH. Playtest bot (see autoplay.gd): --play=sensible|towers|none keeps
 ## playing live; with --ff-wave=N [--ff-seconds=S], --ff-shadow, --ff-beam=bright|dim (M2.6) or --ff-end the run is
@@ -17,6 +17,7 @@ extends Node2D
 ## M3.1: --stress=NAME (web: ?stress=NAME) runs a core_bench load instead of a game
 ## (late-wave, big-swarm) in the Orbit view with the
 ## debug overlay open: the in-engine stress scene.
+## M4.1: --map-select=N starts with enemy planet N selected (Map screenshots).
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -62,6 +63,7 @@ var _upgrade_key: String = ""  # M2.2: what the open upgrade panel was built fro
 var _aim_rules: Dictionary = {}
 var _build_aim: float = 0.0
 var _select_arg: int = -1
+var _map_select_arg: int = -1
 var _debug_arg: bool = false
 var _end_arg: String = ""
 var _screenshot_path: String = ""
@@ -104,7 +106,11 @@ func _ready() -> void:
 	_resolve_stress()  # M3.1
 	_start_run(run_seed)
 	var start_band: String = _start_band if _start_band != "" else config.text("bands", "startBand", "surface")
-	bands.snap_to(BandController.Band.ORBIT if start_band == "orbit" else BandController.Band.SURFACE)
+	var start_bands: Dictionary[String, int] = {
+		"orbit": BandController.Band.ORBIT, "map": BandController.Band.MAP}  # M4.1
+	bands.snap_to(start_bands.get(start_band, BandController.Band.SURFACE))
+	if _map_select_arg >= 0:
+		hud.map_overlay.selected_index = _map_select_arg
 	if _start_band != "":
 		bands.auto_switch = false  # screenshots and bots ask for a fixed view
 	if _demo:
@@ -318,6 +324,8 @@ func _build_scene() -> void:
 	input_router.codex_toggled.connect(hud.toggle_codex)  # M2.3
 	input_router.codex_close_requested.connect(hud.codex.close)
 	input_router.layer_step_requested.connect(_on_layer_step_requested)  # M2.1
+	input_router.view_cycle_requested.connect(bands.cycle)  # M4.1
+	input_router.map_toggle_requested.connect(bands.toggle_map)
 	bands.band_changed.connect(_on_band_changed)
 	hud.debug_toggle_requested.connect(hud.toggle_debug)
 	hud.restart_requested.connect(restart)
@@ -361,8 +369,10 @@ func _track_phase() -> void:
 	if phase == _phase:
 		return
 	if bands.auto_switch and _phase >= 0:
-		# M1.12: watch the wave come in, then come back close to build.
-		if phase == PHASE_WAVE and _phase == PHASE_INTERMISSION:
+		# M1.12: watch the wave come in, then come back close to build. M4.1: a
+		# player who opened Map stays there when the wave starts.
+		if phase == PHASE_WAVE and _phase == PHASE_INTERMISSION \
+				and bands.band == BandController.Band.SURFACE:
 			bands.go_to(BandController.Band.ORBIT)
 		elif phase == PHASE_INTERMISSION and _phase == PHASE_WAVE:
 			bands.go_to(BandController.Band.SURFACE)
@@ -404,6 +414,7 @@ func _refresh_forecast() -> void:
 	var forecast: Array[Dictionary] = sim.get_forecast(count)
 	planet_view.forecast = forecast
 	sky_threats.forecast = forecast  # M2.10
+	hud.map_overlay.forecast = forecast  # M4.1
 	hud.show_forecast(forecast)
 
 
@@ -538,8 +549,21 @@ func _select_site(site: int) -> void:
 func _on_tapped(screen_pos: Vector2) -> void:
 	# Building happens in the Build view (BRIEF §4.1). In the Watch view a tap on
 	# or near the planet goes to the Build view; elsewhere it only deselects.
+	if bands.band == BandController.Band.MAP:  # M4.1: pick an enemy planet
+		clear_selection()
+		hud.map_overlay.selected_index = hud.map_overlay.planet_at(screen_pos)
+		if hud.map_overlay.selected_index < 0 and screen_pos.distance_to(world_to_screen(Vector2.ZERO)) \
+				<= float(sim.get_planet_radius()) * camera.get_zoom_value() + _slot_pick_px:
+			bands.go_to(BandController.Band.SURFACE)
+			_tap_switched_view = true
+		return
 	if bands.band != BandController.Band.SURFACE:
 		clear_selection()
+		var marker: int = hud.edge_indicators.planet_marker_at(screen_pos)  # M4.1
+		if marker >= 0:
+			hud.map_overlay.selected_index = marker
+			bands.go_to(BandController.Band.MAP)
+			return
 		var r: float = float(sim.get_planet_radius()) * camera.get_zoom_value()
 		if screen_pos.distance_to(world_to_screen(Vector2.ZERO)) <= r * 1.6 + _slot_pick_px:
 			bands.go_to(BandController.Band.SURFACE)
@@ -776,6 +800,8 @@ func _parse_args() -> void:
 			_planet_arg = arg.get_slice("=", 1)
 		elif arg.begins_with("--band="):
 			_start_band = arg.get_slice("=", 1)
+		elif arg.begins_with("--map-select="):
+			_map_select_arg = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--select="):
 			_select_arg = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--play="):
