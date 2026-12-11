@@ -301,6 +301,23 @@ static func gimmick_lines(p: Dictionary, names: Dictionary) -> PackedStringArray
 		out.append("Regrows %d HP/s after %d s unhit%s" % [
 			roundi(float(p.get("regrow_per_sec", 0.0))), roundi(float(p.get("regrow_pause", 0.0))),
 			"  (regrowing)" if bool(p.get("regrowing", false)) else ""])
+	# M4.6 gimmicks: Shipyard countdown and its launch, Comet orbit, Bastion moons.
+	var big: String = MapOverlay.big_launch_text(p)
+	if int(p.get("big_launch_every", 0)) > 0:
+		var parts: PackedStringArray = PackedStringArray()
+		var ids: PackedStringArray = PackedStringArray(p.get("big_launch", PackedStringArray()))
+		var counts: PackedInt32Array = PackedInt32Array(p.get("big_launch_counts", PackedInt32Array()))
+		for i: int in ids.size():
+			parts.append("%d %s" % [counts[i] if i < counts.size() else 1, str(names.get(ids[i], ids[i]))])
+		out.append((big if big != "" else "Big launch") + ": " + ", ".join(parts))
+		out.append("  every %d waves, quiet between" % int(p.get("big_launch_every", 0)))
+	if float(p.get("orbit_speed", 0.0)) != 0.0:
+		out.append("Orbits home %.1f°/s while waves spawn: lane at %d°" % [
+			absf(rad_to_deg(float(p.get("orbit_speed", 0.0)))),
+			roundi(wrapf(rad_to_deg(float(p.get("lane_bearing", 0.0))), 0.0, 360.0))])
+	var moons: String = MapOverlay.moons_text(p)
+	if moons != "":
+		out.append(moons + (": shells hit the nearest moon" if int(p.get("moons_alive", 0)) > 0 else ""))
 	var boss: String = str(p.get("boss", ""))
 	if boss != "":
 		out.append("Boss: " + str(names.get(boss, boss)))

@@ -5,6 +5,7 @@ extends Control
 ## the forecast's icons. Counts show where the forecast gives them (the next
 ## wave, or a scouted planet's waves); elsewhere "?" (icons only). It shows only
 ## what get_forecast returns, so it never lies.
+## M4.6: a Shipyard big launch is ringed in orange.
 ## M4.5: a veiled lane's hidden entry is a "?" icon with "veiled"; a boss entry
 ## carries the crown.
 
@@ -32,7 +33,8 @@ static func rows_for(forecast: Array[Dictionary], index: int, in_wave: bool) -> 
 		for entry: Dictionary in wave.get("entries", []):
 			if int(entry.get("source", -1)) == index and not bool(entry.get("volley", false)):
 				entries.append({"enemy": entry.get("enemy", -1), "count": int(entry.get("count", -1)),
-					"hidden": bool(entry.get("hidden", false)), "boss": bool(entry.get("boss", false))})
+					"hidden": bool(entry.get("hidden", false)), "boss": bool(entry.get("boss", false)),
+					"big_launch": bool(entry.get("big_launch", false))})
 		var tag: String = ("now" if in_wave else "next") if k == 0 else "in %d" % (k + 1)
 		out.append({"wave": int(wave.get("wave", 0)), "tag": tag, "entries": entries})
 	return out
@@ -105,6 +107,9 @@ func _draw() -> void:
 			draw_enemy(self, find_def(_defs, e["enemy"]), Vector2(x + ICON_R + 2.0, y + ROW_H * 0.5), ICON_R)
 			if bool(e.get("boss", false)):
 				ForecastStrip.draw_boss_crown(self, Vector2(x + ICON_R + 2.0, y + 4.0), 6.0)
+			if bool(e.get("big_launch", false)):  # M4.6 Shipyard: an orange ring marks the big launch
+				draw_arc(Vector2(x + ICON_R + 2.0, y + ROW_H * 0.5), ICON_R + 3.0, 0.0, TAU, 20,
+					Palette.named("big_launch"), 2.0, true)
 			var count: int = int(e["count"])
 			draw_string(font, Vector2(x + 2.0 * ICON_R + 6.0, y + 23.0),
 				"x%d" % count if count >= 0 else "?", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17,

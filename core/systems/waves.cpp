@@ -125,7 +125,12 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
   const size_t scoutWave = index + static_cast<size_t>(loopsAhead) * world.waveSet->waves.size();
   // M4.5: the wave in flight keeps the Hive multiplier fixed at its start.
   const bool live = loopsAhead == 0 && world.phase == Phase::Wave && index == world.waveIndex;
-  const float orbitStart = orbitTimeAtWave(world, index, loopsAhead);  // M4.6
+  // M4.6 Comet: an upcoming wave shows where its lane starts; the wave in
+  // flight shows where it points now and the turn left in its spawn window.
+  const float orbitStart = live ? orbitTime(world) : orbitTimeAtWave(world, index, loopsAhead);
+  const float sweepSeconds =
+      live ? wave.spawnSeconds - (world.waveTime < wave.spawnSeconds ? world.waveTime : wave.spawnSeconds)
+           : wave.spawnSeconds;
   for (const SpawnDef& spawn : world.waveSpawns(index)) {
     if (!laneOpen(world, spawn.lane)) continue;  // M4.2: its planet is destroyed
     const EnemyDef& def = world.content->enemies[static_cast<size_t>(spawn.enemy)];
@@ -136,7 +141,7 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
     e.laneBearing = laneBearingAt(world, spawn.lane, orbitStart);
     if (laneMoves(world, spawn.lane) && world.enemyPlanets[e.source].alive) {
       e.laneSweep = world.content->enemyPlanets[static_cast<size_t>(world.enemyPlanets[e.source].def)].orbitSpeed *
-                    wave.spawnSeconds;
+                    sweepSeconds;
     }
     if (!world.endless && planetVeiled(world, e.source, scoutWave)) {
       // M4.5 Veil: one "?" entry for the whole lane, nothing about what comes.

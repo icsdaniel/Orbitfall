@@ -13,6 +13,10 @@ extends Control
 ## from the forecast); a Forge shell is a steel plate ring while it is up; a
 ## regrowing Garden shows green ticks and "+N HP/s"; a Hive about to send more
 ## shows "swarms ×N".
+## M4.6: a Comet's orbit is a dashed circle around home with a chevron for its
+## heading and the next wave's turn drawn bright; a Bastion's moons are small
+## discs with HP rings (crossed out once fallen); a Shipyard shows its countdown
+## ("big launch in 2 waves") in orange.
 
 const MIN_DISC_PX: float = 12.0
 ## Touch target: a tap this close to a planet's centre picks it, however small.
@@ -33,6 +37,10 @@ var enemy_defs: Array[Dictionary] = []
 var favored_drawn: int = 0
 ## M4.5: planets drawn veiled (faint, "?") in the last frame (for tests).
 var veiled_drawn: int = 0
+## M4.6: orbits, standing moons and big-launch countdowns drawn in the last frame (for tests).
+var orbits_drawn: int = 0
+var moons_drawn: int = 0
+var countdowns_drawn: int = 0
 var planets: Array[Dictionary] = []
 
 
@@ -107,12 +115,16 @@ static func is_hidden(p: Dictionary) -> bool:
 func _draw() -> void:
 	favored_drawn = 0
 	veiled_drawn = 0
+	orbits_drawn = 0
+	moons_drawn = 0
+	countdowns_drawn = 0
 	if sim == null or camera == null or bands == null or bands.map_weight <= 0.01:
 		return
 	var a: float = bands.map_weight
 	var home: Vector2 = world_to_screen(Vector2.ZERO)
 	var home_px: float = float(sim.get_planet_radius()) * camera.get_zoom_value()
 	_draw_sun(home, home_px, a)
+	_draw_orbits(home, a)
 	_draw_lanes(home, home_px, a)
 	var font: Font = ThemeDB.fallback_font
 	draw_string(font, home + Vector2(-60.0, home_px + 22.0), "Home",
@@ -200,6 +212,7 @@ func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
 	if shield_max > 0.0 and float(p.get("shield", 0.0)) > 0.0:
 		var frac: float = float(p.get("shield", 0.0)) / shield_max
 		draw_arc(c, r + 12.0, -PI * 0.5, -PI * 0.5 + TAU * frac, 48, Color(Palette.SHIELD, a), 3.0, true)
+	_draw_moons(p, a)
 	if alive:
 		_draw_gimmicks(p, c, r, a, font)
 	if not alive:
@@ -236,10 +249,95 @@ func _draw_gimmicks(p: Dictionary, c: Vector2, r: float, a: float, font: Font) -
 			draw_line(c + d * (r + 9.0), c + d * (r + 15.0), green, 2.0, true)
 		draw_string(font, c + Vector2(r + 18.0, -r * 0.5), "+%d HP/s" % roundi(float(p.get("regrow_per_sec", 0.0))),
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, green)
+	var big: String = big_launch_text(p)  # M4.6 Shipyard countdown
+	if big != "":
+		countdowns_drawn += 1
+		draw_string(font, c + Vector2(r + 18.0, -r * 0.5), big, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15,
+			Color(Palette.named("big_launch"), a))
 	var mult: float = float(p.get("spawn_mult", 1.0))
 	if bool(p.get("spawn_curve", false)) and mult > 1.005:
 		draw_string(font, c + Vector2(r + 18.0, r * 0.5), "swarms ×%.2f" % mult,
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, Color(Palette.THREAT, a))
+
+
+## M4.6 Shipyard: "Big launch in N waves" / "next wave" / "now"; "" without one.
+static func big_launch_text(p: Dictionary) -> String:
+	if int(p.get("big_launch_every", 0)) <= 0 or not bool(p.get("alive", true)):
+		return ""
+	if bool(p.get("big_launch_now", false)):
+		return "Big launch now"
+	var n: int = int(p.get("big_launch_in", -1))
+	if n < 0:
+		return ""
+	return "Big launch next wave" if n == 0 else "Big launch in %d waves" % (n + 1)
+
+
+## M4.6 Bastion: "Moons first (2/3)" while a moon stands; "" without moons.
+static func moons_text(p: Dictionary) -> String:
+	var count: int = int(p.get("moon_count", 0))
+	if count <= 0:
+		return ""
+	var standing: int = int(p.get("moons_alive", 0))
+	return "Moons first (%d/%d)" % [standing, count] if standing > 0 else "Moons down: open to fire"
+
+
+## M4.6 Comet: its orbit around home (dashed), a chevron for its heading and
+## the turn the next wave's spawn window makes (from the forecast), bright.
+func _draw_orbits(home: Vector2, a: float) -> void:
+	var zoom: float = camera.get_zoom_value()
+	for p: Dictionary in planets:
+		var speed: float = float(p.get("orbit_speed", 0.0))
+		if speed == 0.0 or not bool(p.get("alive", true)):
+			continue
+		var color: Color = Palette.named(str(p.get("color_key", "")))
+		var r: float = float(p.get("orbit_distance", 0.0)) * zoom
+		var pts: PackedVector2Array = PackedVector2Array()
+		for i: int in 97:
+			pts.append(home + Vector2.from_angle(TAU * float(i) / 96.0) * r)
+		for i: int in range(0, 96, 2):  # dashed
+			draw_line(pts[i], pts[i + 1], Color(color, 0.35 * a), 2.0, true)
+		orbits_drawn += 1
+		# The next wave's turn, from where its lane starts.
+		var index: int = int(p.get("index", -1))
+		for wave: Dictionary in forecast.slice(0, 1):
+			for entry: Dictionary in wave.get("entries", []):
+				if int(entry.get("source", -1)) != index or absf(float(entry.get("lane_sweep", 0.0))) < 0.001:
+					continue
+				var b0: float = Palette.angle_of(entry.get("lane_bearing", 0.0))
+				var b1: float = b0 + float(entry.get("lane_sweep", 0.0))
+				draw_arc(home, r, minf(b0, b1), maxf(b0, b1), 24, Color(color, 0.85 * a), 4.0, true)
+				break
+		# Heading chevron just ahead of the planet.
+		var bearing: float = Vector2(float(p.get("x", 0.0)), float(p.get("y", 0.0))).angle()
+		var ahead: float = bearing + signf(speed) * (disc_px(p) + 18.0) / maxf(r, 1.0)
+		var tip: Vector2 = home + Vector2.from_angle(ahead) * r
+		var t: Vector2 = Vector2.from_angle(ahead + signf(speed) * PI * 0.5)
+		var n: Vector2 = t.orthogonal()
+		draw_colored_polygon(PackedVector2Array([tip + t * 9.0, tip - t * 4.0 + n * 7.0, tip - t * 4.0 - n * 7.0]),
+			Color(color, a))
+
+
+## M4.6 Bastion: each moon a small disc with its HP ring; fallen ones crossed out.
+func _draw_moons(p: Dictionary, a: float) -> void:
+	var moons: Array = p.get("moons", [])
+	if moons.is_empty():
+		return
+	var color: Color = Palette.named(str(p.get("color_key", ""))).lightened(0.25)
+	var zoom: float = camera.get_zoom_value()
+	for m: Dictionary in moons:
+		var at: Vector2 = world_to_screen(m.get("pos", Vector2.ZERO))
+		var r: float = maxf(float(m.get("radius", 0.0)) * zoom, 7.0)
+		var alive: bool = bool(m.get("alive", false))
+		draw_circle(at, r, Color(color if alive else color.darkened(0.6), a))
+		var frac: float = float(m.get("hp", 0.0)) / maxf(float(m.get("hp_max", 1.0)), 0.001)
+		draw_arc(at, r + 4.0, 0.0, TAU, 24, Color(0.0, 0.0, 0.0, 0.7 * a), 3.5, true)
+		if alive:
+			moons_drawn += 1
+			draw_arc(at, r + 4.0, -PI * 0.5, -PI * 0.5 + TAU * frac, 24, Color(Palette.GOOD, a), 3.0, true)
+		else:
+			var k: float = r * 0.75
+			draw_line(at + Vector2(-k, -k), at + Vector2(k, k), Color(Palette.THREAT, 0.8 * a), 2.5, true)
+			draw_line(at + Vector2(-k, k), at + Vector2(k, -k), Color(Palette.THREAT, 0.8 * a), 2.5, true)
 
 
 ## M4.3: the planet's favoured enemies (from its spawn table) as forecast icons.
