@@ -61,7 +61,9 @@ func test_debug_damage_kills_a_planet_and_restores_its_light() -> void:
 	var strength_before: float = server.get_beam_strength()
 	var forge: Dictionary = server.get_enemy_planets()[0]
 	var shield: float = float(forge["shield_max"])
-	server.debug_damage_enemy_planet(0, shield + 10.0)
+	# M4.5: the Forge's shell scales every hit while it is up (x0.5 above half HP).
+	var shell: float = float(forge.get("shell_mult", 1.0))
+	server.debug_damage_enemy_planet(0, (shield + 10.0) / shell)
 	server.step_ticks(1)
 	forge = server.get_enemy_planets()[0]
 	assert_float(float(forge["shield"])).is_equal(0.0)

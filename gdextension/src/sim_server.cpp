@@ -49,7 +49,8 @@ const char* const kEventNames[] = {
     "AimChanged",  // M2.11
     "WeakPointHit",  // M2.4
     "EnemyPlanetDestroyed",  // M4.2
-    "EnemyPlanetScouted"};   // M4.3
+    "EnemyPlanetScouted",    // M4.3
+    "ChildrenLaunched"};     // M4.5
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -708,6 +709,9 @@ TypedArray<Dictionary> SimServer::get_large_units() const {
     d["shadow"] = u.shadow;
     d["segments"] = u.segments;        // M2.3
     d["shield_frac"] = u.shieldFrac;   // M2.3
+    d["children"] = u.children;        // M4.5: children still aboard (Carrier, launching boss)
+    d["children_max"] = u.childrenMax;
+    d["boss"] = u.boss;
     out.push_back(d);
   }
   return out;
@@ -1008,6 +1012,19 @@ TypedArray<Dictionary> SimServer::get_enemy_planets() const {
     d["favored"] = favored;
     // M4.3: 0-based index of the last wave whose counts scouting reveals (-1: none).
     d["scouted_through"] = static_cast<int64_t>(p.scoutedThrough);
+    // M4.5 gimmicks (each off when the def does not have it).
+    d["veiled"] = def.veiled;
+    d["hidden"] = s.enemyPlanetHidden[i];  // Veil: its lane is hidden for the next wave
+    d["spawn_curve"] = !def.spawnCurve.empty();
+    d["spawn_mult"] = s.enemyPlanetSpawnMult[i];  // Hive: what the next wave start fixes
+    d["shell"] = def.shellMult < 1.0f;
+    d["shell_above"] = def.shellAbove;
+    d["shell_mult"] = def.shellMult;
+    d["shelled"] = p.alive && def.shellMult < 1.0f && p.hp > def.shellAbove * def.hp;
+    d["regrow_per_sec"] = def.regrowPerSec;
+    d["regrow_pause"] = def.regrowPause;
+    d["regrowing"] = p.alive && def.regrowPerSec > 0.0f && p.hp < def.hp && p.calm >= def.regrowPause;
+    d["boss"] = def.boss >= 0 ? to_gd(content_.enemies[static_cast<size_t>(def.boss)].id) : String();
     out.push_back(d);
   }
   return out;
@@ -1198,7 +1215,7 @@ TypedArray<Dictionary> SimServer::get_enemy_defs() const {
     Dictionary d;
     d["index"] = static_cast<int64_t>(i);
     d["id"] = to_gd(e.id);
-    d["name"] = to_gd(e.id).capitalize();
+    d["name"] = e.name.empty() ? to_gd(e.id).capitalize() : to_gd(e.name);  // M4.5: bosses are named
     d["shape"] = static_cast<int64_t>(e.visual.shape);
     d["color"] = to_gd(e.visual.color);  // palette key
     d["tier"] = static_cast<int64_t>(e.visual.colorTier);  // -1 when not a colour tier
@@ -1233,6 +1250,16 @@ TypedArray<Dictionary> SimServer::get_enemy_defs() const {
     d["regrow_seconds"] = e.regrowSeconds;
     d["splits_into"] = e.splitInto;
     d["split_count"] = e.splitCount;
+    // M4.5: boss flag and a Carrier's launches (empty dictionary when it has none).
+    d["boss"] = e.boss;
+    Dictionary launches;
+    if (e.launchTotal > 0) {
+      launches["enemy"] = e.launchInto;
+      launches["count"] = e.launchCount;
+      launches["every"] = e.launchEvery;
+      launches["total"] = e.launchTotal;
+    }
+    d["launches"] = launches;
     out.push_back(d);
   }
   return out;
@@ -1474,6 +1501,8 @@ Dictionary forecast_to_dict(const orbitfall::WaveForecast& f) {
     entry["volley"] = e.falling >= 0;
     entry["spread"] = e.spread;
     entry["drops"] = e.drops;
+    entry["hidden"] = e.hidden;  // M4.5 Veil: a whole lane shown as "?" (enemy -1, count -1, no bearing)
+    entry["boss"] = e.boss;
     entries.push_back(entry);
   }
   d["entries"] = entries;

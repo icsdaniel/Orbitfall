@@ -53,15 +53,20 @@ func sync() -> void:
 ## `px` is one screen pixel in world units. Returns {back: Rect2, fill: Rect2,
 ## color: Color, dividers: PackedFloat32Array (x of each divider, segments - 1 of
 ## them), segments: int, full_segments: int (segments still completely full),
-## shield: Rect2 (zero size when no shield is up)}.
+## shield: Rect2 (zero size when no shield is up), M4.5: children: int (still
+## aboard a Carrier), children_max: int, pips: PackedVector2Array (one centre per
+## child slot under the bar; the first `children` are full), pip_radius: float,
+## boss: bool, crown: Vector2 (where the boss crown sits, left of the bar)}.
+## Bosses get a taller bar (9 px) so they read as the biggest thing in the sky.
 static func hp_bar_layout(unit: Dictionary, px: float) -> Dictionary:
 	var pos: Vector2 = unit.get("pos", Vector2.ZERO)
 	var r: float = unit.get("radius", 10.0)
 	var frac: float = clampf(float(unit.get("hp_frac", 1.0)), 0.0, 1.0)
 	var segments: int = clampi(int(unit.get("segments", 1)), 1, 64)
 	var shield: float = clampf(float(unit.get("shield_frac", 0.0)), 0.0, 1.0)
-	var w: float = maxf(r * 2.0, 44.0 * px)
-	var h: float = 6.0 * px
+	var boss: bool = bool(unit.get("boss", false))
+	var w: float = maxf(r * 2.0, (64.0 if boss else 44.0) * px)
+	var h: float = (9.0 if boss else 6.0) * px
 	var origin: Vector2 = pos + Vector2(-w * 0.5, -r - 12.0 * px)
 	var dividers: PackedFloat32Array = PackedFloat32Array()
 	for i: int in range(1, segments):
@@ -69,7 +74,21 @@ static func hp_bar_layout(unit: Dictionary, px: float) -> Dictionary:
 	var shield_rect: Rect2 = Rect2(origin + Vector2(0.0, -4.0 * px), Vector2.ZERO)
 	if shield > 0.0:
 		shield_rect.size = Vector2(w * shield, 3.0 * px)
+	# M4.5: one pip per child slot under the bar (at most 20; the rest as a number).
+	var children_max: int = maxi(int(unit.get("children_max", 0)), 0)
+	var children: int = clampi(int(unit.get("children", 0)), 0, children_max)
+	var pips: PackedVector2Array = PackedVector2Array()
+	var pip_r: float = 2.4 * px
+	var shown: int = mini(children_max, 20)
+	for i: int in shown:
+		pips.append(origin + Vector2(pip_r + float(i) * pip_r * 2.6, h + pip_r + 3.0 * px))
 	return {
+		"children": children,
+		"children_max": children_max,
+		"pips": pips,
+		"pip_radius": pip_r,
+		"boss": boss,
+		"crown": origin + Vector2(-9.0 * px, h * 0.5),
 		"back": Rect2(origin - Vector2(px, px), Vector2(w + 2.0 * px, h + 2.0 * px)),
 		"fill": Rect2(origin, Vector2(w * frac, h)),
 		"color": Palette.GOOD.lerp(Palette.THREAT, 1.0 - frac),
@@ -95,3 +114,23 @@ func _draw() -> void:
 		var shield: Rect2 = bar["shield"]
 		if shield.size.x > 0.0:
 			draw_rect(shield, Palette.SHIELD)
+		_draw_children_and_crown(bar, px)
+
+
+## M4.5: child pips (full = still aboard) and the boss crown, in screen-sized units.
+func _draw_children_and_crown(bar: Dictionary, px: float) -> void:
+	var pips: PackedVector2Array = bar["pips"]
+	var r: float = bar["pip_radius"]
+	var left: int = int(bar["children"])
+	for i: int in pips.size():
+		if i < left:
+			draw_circle(pips[i], r, Palette.THREAT)
+		draw_arc(pips[i], r, 0.0, TAU, 10, Color(0.0, 0.0, 0.0, 0.85), 1.0 * px, true)
+	if int(bar["children_max"]) > pips.size() and not pips.is_empty():
+		draw_set_transform(pips[pips.size() - 1] + Vector2(4.0 * px, 4.0 * px), 0.0, Vector2(px, px))
+		draw_string(ThemeDB.fallback_font, Vector2.ZERO, "x%d" % left, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Palette.TEXT)
+		draw_set_transform(Vector2.ZERO)
+	if bool(bar["boss"]):
+		draw_set_transform(bar["crown"], 0.0, Vector2(px, px))
+		ForecastStrip.draw_boss_crown(self, Vector2.ZERO, 7.0)
+		draw_set_transform(Vector2.ZERO)

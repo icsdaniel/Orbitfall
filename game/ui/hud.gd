@@ -272,9 +272,39 @@ func map_card_text(p: Dictionary) -> String:
 	var favored: PackedStringArray = PackedStringArray()
 	for id: String in PackedStringArray(p.get("favored", PackedStringArray())):
 		favored.append(_enemy_names.get(id, id))
-	if not favored.is_empty():
+	if bool(p.get("hidden", false)):
+		lines.append("Favours ?")  # M4.5 Veil: unknown until scouted
+	elif not favored.is_empty():
 		lines.append("Favours " + ", ".join(favored))
+	if alive:
+		lines.append_array(gimmick_lines(p, _enemy_names))  # M4.5
 	return "\n".join(lines)
+
+
+## M4.5: one line per planet gimmick (from get_enemy_planets) and its boss.
+## `names` maps enemy ids to display names.
+static func gimmick_lines(p: Dictionary, names: Dictionary) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if bool(p.get("spawn_curve", false)):
+		var mult: float = float(p.get("spawn_mult", 1.0))
+		out.append("Swarms grow as it is hurt: next wave ×%.2f" % mult)
+	if bool(p.get("shell", false)):
+		if bool(p.get("shelled", false)):
+			out.append("Shell: hits ×%.2f until HP < %d%%" % [
+				float(p.get("shell_mult", 1.0)), roundi(float(p.get("shell_above", 0.0)) * 100.0)])
+		else:
+			out.append("Shell broken: hits land in full")
+	if bool(p.get("veiled", false)):
+		out.append("Veiled: lane hidden until scouted" if bool(p.get("hidden", false))
+			else "Veiled: scouted")
+	if float(p.get("regrow_per_sec", 0.0)) > 0.0:
+		out.append("Regrows %d HP/s after %d s unhit%s" % [
+			roundi(float(p.get("regrow_per_sec", 0.0))), roundi(float(p.get("regrow_pause", 0.0))),
+			"  (regrowing)" if bool(p.get("regrowing", false)) else ""])
+	var boss: String = str(p.get("boss", ""))
+	if boss != "":
+		out.append("Boss: " + str(names.get(boss, boss)))
+	return out
 
 
 ## M4.3: "SCOUT (30)" while it would reveal more; the window once scouted.

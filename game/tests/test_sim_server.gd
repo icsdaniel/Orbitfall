@@ -246,7 +246,7 @@ func test_load_content_shipped_content_has_no_errors() -> void:
 	assert_str(cannon["kind"]).is_equal("tower")
 	assert_str(buildings[ids.find("solar_panel")]["kind"]).is_equal("panel")
 	assert_str(buildings[ids.find("solar_panel")]["name"]).is_equal("Solar Panel")
-	assert_int(server.get_enemy_defs().size()).is_equal(15)  # M2.10: + bomber; M2.5: + 8 (batch 1, spore is 3 layers); M2.4: + bulwark
+	assert_int(server.get_enemy_defs().size()).is_equal(20)  # M4.5: + carrier, 4 bosses; M2.10: + bomber; M2.5: + 8 (batch 1, spore is 3 layers); M2.4: + bulwark
 	# M2.4: the Lance and the Railgun are the precision towers; the Bulwark has a weak point.
 	assert_bool(buildings[ids.find("lance")]["precision"]).is_true()
 	assert_bool(buildings[ids.find("railgun")]["precision"]).is_true()

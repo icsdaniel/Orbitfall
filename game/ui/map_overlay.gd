@@ -8,6 +8,11 @@ extends Control
 ## the forecast) and the sun's bearing out to the screen edge. Fades in with
 ## BandController.map_weight. Game picks planets with planet_at(); the HUD shows
 ## the selected one's card. Without a sector it draws only home, lanes and sun.
+## M4.5 gimmicks on the ring: a veiled planet not scouted for the next wave is
+## drawn faint with a "?" and no favoured icons (its lane faint, no home lane
+## from the forecast); a Forge shell is a steel plate ring while it is up; a
+## regrowing Garden shows green ticks and "+N HP/s"; a Hive about to send more
+## shows "swarms ×N".
 
 const MIN_DISC_PX: float = 12.0
 ## Touch target: a tap this close to a planet's centre picks it, however small.
@@ -26,6 +31,8 @@ var selected_index: int = -1
 var enemy_defs: Array[Dictionary] = []
 ## Favoured-enemy icons drawn in the last frame (for tests).
 var favored_drawn: int = 0
+## M4.5: planets drawn veiled (faint, "?") in the last frame (for tests).
+var veiled_drawn: int = 0
 var planets: Array[Dictionary] = []
 
 
@@ -92,8 +99,14 @@ func selected_planet() -> Dictionary:
 	return {}
 
 
+## M4.5: true while a veiled planet's lane is hidden for the next wave.
+static func is_hidden(p: Dictionary) -> bool:
+	return bool(p.get("hidden", false)) and bool(p.get("alive", true))
+
+
 func _draw() -> void:
 	favored_drawn = 0
+	veiled_drawn = 0
 	if sim == null or camera == null or bands == null or bands.map_weight <= 0.01:
 		return
 	var a: float = bands.map_weight
@@ -140,8 +153,8 @@ func _draw_lanes(home: Vector2, home_px: float, a: float) -> void:
 	if not forecast.is_empty():
 		var entries: Array = forecast[0].get("entries", [])
 		for entry: Dictionary in entries:
-			if bool(entry.get("volley", false)):
-				continue
+			if bool(entry.get("volley", false)) or bool(entry.get("hidden", false)):
+				continue  # M4.5: a veiled lane is not drawn until scouted
 			var bearing: float = Palette.angle_of(entry.get("lane_bearing", 0.0))
 			var key: int = roundi(rad_to_deg(bearing))
 			if seen.has(key):
@@ -156,8 +169,11 @@ func _draw_lanes(home: Vector2, home_px: float, a: float) -> void:
 		var dir: Vector2 = (at - home).normalized()
 		var alive: bool = bool(p.get("alive", true))
 		var color: Color = Palette.named(str(p.get("color_key", "")))
+		var lane_a: float = 0.55 if alive else 0.18
+		if is_hidden(p):
+			lane_a = 0.15  # M4.5 Veil: only a hint of where it lies
 		draw_dashed_line(home + dir * home_px, at - dir * disc_px(p),
-			Color(color, (0.55 if alive else 0.18) * a), 2.0, 12.0)
+			Color(color, lane_a * a), 2.0, 12.0)
 
 
 func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
@@ -167,8 +183,14 @@ func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
 	var color: Color = Palette.named(str(p.get("color_key", "")))
 	if not alive:
 		color = color.darkened(0.6)
-	draw_circle(c, r, Color(color, a))
-	draw_arc(c, r, 0.0, TAU, 40, Color(color.lightened(0.3), a), 2.0, true)
+	var hidden: bool = is_hidden(p)
+	var body_a: float = a * (0.3 if hidden else 1.0)  # M4.5 Veil: faint until scouted
+	draw_circle(c, r, Color(color, body_a))
+	draw_arc(c, r, 0.0, TAU, 40, Color(color.lightened(0.3), body_a), 2.0, true)
+	if hidden:
+		veiled_drawn += 1
+		draw_string(font, c + Vector2(-20.0, 11.0), "?", HORIZONTAL_ALIGNMENT_CENTER, 40.0, 32,
+			Color(Palette.TEXT, a))
 	# HP ring (green on dark), shield ring outside it (cyan).
 	var hp_frac: float = float(p.get("hp", 0.0)) / maxf(float(p.get("hp_max", 1.0)), 0.001)
 	draw_arc(c, r + 6.0, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.7 * a), 5.0, true)
@@ -178,6 +200,8 @@ func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
 	if shield_max > 0.0 and float(p.get("shield", 0.0)) > 0.0:
 		var frac: float = float(p.get("shield", 0.0)) / shield_max
 		draw_arc(c, r + 12.0, -PI * 0.5, -PI * 0.5 + TAU * frac, 48, Color(Palette.SHIELD, a), 3.0, true)
+	if alive:
+		_draw_gimmicks(p, c, r, a, font)
 	if not alive:
 		var k: float = r * 0.8
 		var x: Color = Color(Palette.THREAT, 0.9 * a)
@@ -190,8 +214,32 @@ func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
 		HORIZONTAL_ALIGNMENT_CENTER, 220.0, 20, Color(Palette.TEXT if alive else Palette.TEXT_DIM, a))
 	draw_string(font, c + Vector2(-110.0, y + 22.0), dim_text(p),
 		HORIZONTAL_ALIGNMENT_CENTER, 220.0, 17, Color(Palette.SUN_WARM if alive else Palette.TEXT_DIM, a))
-	if alive:
+	if alive and not hidden:
 		_draw_favored(p, c + Vector2(0.0, y + 44.0), a)
+	elif alive:
+		draw_string(font, c + Vector2(-110.0, y + 50.0), "veiled · scout to see",
+			HORIZONTAL_ALIGNMENT_CENTER, 220.0, 15, Color(Palette.TEXT_DIM, a))
+
+
+## M4.5: the gimmick cues on the planet's ring: shell plates (Forge), regrow
+## ticks (Garden), the coming swarm multiplier (Hive).
+func _draw_gimmicks(p: Dictionary, c: Vector2, r: float, a: float, font: Font) -> void:
+	if bool(p.get("shelled", false)):
+		var steel: Color = Color(Palette.named("enemy.carrier").lightened(0.2), 0.9 * a)
+		for i: int in 8:  # eight plates with gaps
+			var a0: float = TAU * float(i) / 8.0 + 0.08
+			draw_arc(c, r - 3.0, a0, a0 + TAU / 8.0 - 0.16, 8, steel, 5.0, true)
+	if bool(p.get("regrowing", false)):
+		var green: Color = Color(Palette.GOOD, a)
+		for i: int in 12:
+			var d: Vector2 = Vector2.from_angle(TAU * float(i) / 12.0)
+			draw_line(c + d * (r + 9.0), c + d * (r + 15.0), green, 2.0, true)
+		draw_string(font, c + Vector2(r + 18.0, -r * 0.5), "+%d HP/s" % roundi(float(p.get("regrow_per_sec", 0.0))),
+			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, green)
+	var mult: float = float(p.get("spawn_mult", 1.0))
+	if bool(p.get("spawn_curve", false)) and mult > 1.005:
+		draw_string(font, c + Vector2(r + 18.0, r * 0.5), "swarms ×%.2f" % mult,
+			HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, Color(Palette.THREAT, a))
 
 
 ## M4.3: the planet's favoured enemies (from its spawn table) as forecast icons.

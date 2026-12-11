@@ -6,6 +6,8 @@ extends PanelContainer
 ## It shows exactly what get_forecast returns; it never guesses.
 ## M2.10: volley entries (falling objects, enemy -1) show the falling object's icon
 ## with a fall streak and the bearing it lands on; bombers that drop bombs get a dot.
+## M4.5: a veiled planet's lane (entry "hidden") is one "?" icon with no bearing;
+## a boss entry gets a gold crown over its star.
 
 
 ## One enemy group in a wave card: shape icon, count, lane bearing, caster mark.
@@ -28,6 +30,10 @@ class EntryIcon:
 	## M4.3: the enemy planet that sends it (name and colour dot); "" for none.
 	var source_name: String = ""
 	var source_color: Color = Color.WHITE
+	## M4.5: a veiled lane not scouted yet: "?" and no bearing.
+	var veiled: bool = false
+	## M4.5: the entry is a planet's boss (crown over the icon).
+	var boss: bool = false
 
 	func _init() -> void:
 		custom_minimum_size = Vector2(70.0, 56.0)
@@ -36,6 +42,14 @@ class EntryIcon:
 	func _draw() -> void:
 		var font: Font = ThemeDB.fallback_font
 		var centre: Vector2 = Vector2(18.0, 18.0)
+		if veiled:  # M4.5 Veil: nothing about what comes, nor from where
+			draw_circle(centre, 13.0, Color(source_color, 0.25))
+			draw_arc(centre, 13.0, 0.0, TAU, 24, Color(source_color, 0.8), 1.5, true)
+			draw_string(font, centre + Vector2(-6.0, 8.0), "?", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 22, Palette.TEXT)
+			if source_name != "":
+				draw_circle(Vector2(4.0, 4.0), 4.5, source_color)
+			draw_string(font, Vector2(8.0, 51.0), "? °", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, Palette.TEXT_DIM)
+			return
 		if shadow_caster:
 			# Shadow-casters: violet halo and a dark shadow wedge under the icon.
 			draw_circle(centre, 17.0, Color(Palette.SHADED, 0.55))
@@ -46,6 +60,8 @@ class EntryIcon:
 		if volley:  # M2.10: fall streak behind the icon
 			draw_line(centre + Vector2(-16.0, -14.0), centre, Color(color, 0.55), 4.0, true)
 		CodexPanel.draw_cued_shape(self, shape, centre, 12.0, color, traits & ~BatchRenderer.TRAIT_LAYERED)
+		if boss:  # M4.5: a crown over the boss's star
+			ForecastStrip.draw_boss_crown(self, centre + Vector2(0.0, -15.0), 7.0)
 		if drops:  # M2.10: bomb dot under a bomber
 			draw_circle(centre + Vector2(11.0, 11.0), 4.5, Palette.named("falling.bomb"))
 		if source_name != "":  # M4.3: a dot in the source planet's colour
@@ -66,6 +82,17 @@ class EntryIcon:
 			draw_string(font, Vector2(30.0, 51.0),
 				"%d°" % roundi(wrapf(rad_to_deg(bearing), 0.0, 360.0)),
 				HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, Palette.TEXT_DIM)
+
+
+## M4.5: the boss mark (forecast, timeline, codex): a small gold crown centred on `at`.
+static func draw_boss_crown(canvas: CanvasItem, at: Vector2, w: float) -> void:
+	var gold: Color = Palette.named("boss.crown")
+	var pts: PackedVector2Array = PackedVector2Array([
+		at + Vector2(-w, 3.0), at + Vector2(-w, -4.0), at + Vector2(-w * 0.5, 0.0),
+		at + Vector2(0.0, -6.0), at + Vector2(w * 0.5, 0.0), at + Vector2(w, -4.0), at + Vector2(w, 3.0)])
+	canvas.draw_colored_polygon(pts, gold)
+	pts.append(pts[0])
+	canvas.draw_polyline(pts, Color(0.0, 0.0, 0.0, 0.8), 1.0, true)
 
 
 ## Sun icon whose fill is the wave's light level.
@@ -220,6 +247,8 @@ func _make_card(wave: Dictionary, is_next: bool, in_wave: bool) -> Control:
 	box.add_child(icons)
 	for entry: Dictionary in entries:
 		var icon: EntryIcon = EntryIcon.new()
+		icon.veiled = bool(entry.get("hidden", false))  # M4.5 Veil
+		icon.boss = bool(entry.get("boss", false))
 		icon.volley = bool(entry.get("volley", false))  # M2.10
 		icon.drops = int(entry.get("drops", -1)) >= 0
 		var def: Dictionary = (_find_def(_falling_defs, entry.get("falling")) if icon.volley
@@ -235,7 +264,9 @@ func _make_card(wave: Dictionary, is_next: bool, in_wave: bool) -> Control:
 			icon.source_name = str(source["name"])
 			icon.source_color = source["color"]
 		icon.compact = not bool(wave.get("exact", is_next))
-		if icon.compact:
+		if icon.veiled:
+			icon.custom_minimum_size = Vector2(36.0, 56.0)
+		elif icon.compact:
 			# M4.3: a scouted planet's entries in a far wave show their count (no degrees).
 			icon.custom_minimum_size = Vector2(62.0 if icon.count >= 0 else 32.0, 56.0)
 		elif icon.count >= 100:
@@ -265,7 +296,7 @@ func _sign(forecast: Array[Dictionary]) -> String:
 		parts.append("%s:%s:%s" % [wave.get("wave"), wave.get("light_mult"), wave.get("exact")])
 		var entries: Array = wave.get("entries", [])
 		for entry: Dictionary in entries:
-			parts.append("%s,%s,%s,%s,%s" % [
+			parts.append("%s,%s,%s,%s,%s,%s" % [
 				entry.get("lane_bearing"), entry.get("enemy"), entry.get("count"),
-				entry.get("shadow_caster"), entry.get("falling")])
+				entry.get("shadow_caster"), entry.get("falling"), entry.get("hidden")])
 	return "|".join(parts)

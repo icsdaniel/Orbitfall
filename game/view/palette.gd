@@ -37,6 +37,10 @@ const NAMED: Dictionary[String, Color] = {
 	"enemy.bomber": Color(0.80, 0.45, 0.25),  # M2.10
 	"enemy_planet.forge": Color(0.92, 0.38, 0.22),  # M4.1 mock sector
 	"enemy_planet.hive": Color(0.70, 0.40, 0.95),
+	"enemy_planet.veil": Color(0.55, 0.78, 0.92),  # M4.5: pale mist blue (drawn faint until scouted)
+	"enemy_planet.garden": Color(0.42, 0.82, 0.38),  # M4.5
+	"enemy.carrier": Color(0.62, 0.66, 0.74),  # M4.5: steel hull, children read against it
+	"boss.crown": Color(1.0, 0.80, 0.25),  # M4.5: boss mark (forecast, HP bar, codex)
 }
 const SHAPE_NAMES: Dictionary[String, int] = {
 	"circle": 0, "triangle": 1, "square": 2, "hexagon": 3, "star": 4,

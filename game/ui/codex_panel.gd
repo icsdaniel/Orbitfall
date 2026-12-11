@@ -14,6 +14,8 @@ class CueIcon:
 	var color: Color = Color.WHITE
 	## Trait bit mask (BatchRenderer.TRAIT_*).
 	var traits: int = 0
+	## M4.5: a boss (gold crown over the star).
+	var boss: bool = false
 
 	func _init(icon_shape: int = 0, icon_color: Color = Color.WHITE, mask: int = 0) -> void:
 		shape = icon_shape
@@ -24,6 +26,8 @@ class CueIcon:
 
 	func _draw() -> void:
 		CodexPanel.draw_cued_shape(self, shape, size * 0.5, minf(size.x, size.y) * 0.27, color, traits)
+		if boss:
+			ForecastStrip.draw_boss_crown(self, Vector2(size.x * 0.5, 7.0), 8.0)
 
 
 ## Draws `shape` at `c` (radius `r`) with the trait cues of `traits` as the SDF
@@ -140,6 +144,7 @@ func build(enemy_defs: Array[Dictionary], trait_defs: Array[Dictionary],
 		var text: String = enemy_summary(def, enemy_defs, trait_defs, damage_types)
 		var icon: CueIcon = CueIcon.new(Palette.shape_of(def.get("shape", 0)),
 			Palette.color_of(def.get("color", Color.WHITE)), mask)
+		icon.boss = bool(def.get("boss", false))  # M4.5
 		enemy_rows[id] = _row(icon, str(def.get("name", id)), text)
 		enemy_text[id] = text
 
@@ -238,6 +243,16 @@ static func enemy_summary(def: Dictionary, enemy_defs: Array[Dictionary],
 	if splits >= 0 and splits < enemy_defs.size() and int(def.get("split_count", 0)) > 0:
 		stats.append("splits into %d %s" % [int(def.get("split_count", 0)),
 				str(enemy_defs[splits].get("name", "?"))])
+	# M4.5: a Carrier's (or boss's) launches, and the boss tag.
+	var launches: Dictionary = def.get("launches", {})
+	if not launches.is_empty():
+		var child: int = int(launches.get("enemy", -1))
+		stats.append("launches %d %s every %s s (%d in all; the rest on death)" % [
+			int(launches.get("count", 0)),
+			str(enemy_defs[child].get("name", "?")) if child >= 0 and child < enemy_defs.size() else "?",
+			_number(float(launches.get("every", 0.0))), int(launches.get("total", 0))])
+	if bool(def.get("boss", false)):
+		stats.insert(0, "BOSS")
 	if bool(def.get("shadow_caster", false)):
 		stats.append("casts a shadow")
 	var names: PackedStringArray = trait_names(int(def.get("traits", 0)), trait_defs)
