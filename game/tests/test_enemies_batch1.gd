@@ -40,7 +40,7 @@ func _count(events: Array[Dictionary], type: String) -> int:
 ## A copy of the shipped content plus a one-wave set of Splitters on lane A.
 func _content_with_split_wave() -> String:
 	var root: String = ProjectSettings.globalize_path(TEST_CONTENT)
-	for sub: String in ["", "buildings", "enemies", "falling", "planets", "sun", "waves"]:
+	for sub: String in ["", "buildings", "enemies", "enemy_planets", "falling", "planets", "sun", "waves"]:
 		DirAccess.make_dir_recursive_absolute(root.path_join(sub))
 		var src: String = "res://content".path_join(sub)
 		for file_name: String in DirAccess.get_files_at(src):
