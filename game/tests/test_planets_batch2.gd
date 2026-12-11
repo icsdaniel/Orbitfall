@@ -57,7 +57,7 @@ func test_shipyard_countdown_text() -> void:
 	assert_int(int(yard["big_launch_in"])).is_equal(2)  # wave 3, seen before wave 1
 	var names: Dictionary = {"dreadnought": "Dreadnought", "carrier": "Carrier"}
 	var lines: String = "\n".join(Hud.gimmick_lines(yard, names))
-	assert_str(lines).contains("Big launch in 3 waves: 1 Dreadnought, 1 Carrier")
+	assert_str(lines).contains("Big launch in 3 waves: 1 Dreadnought")
 	assert_str(lines).contains("every 3 waves")
 	_open_card(game, int(yard["index"]))
 	assert_str(game.hud.map_card_text(yard)).contains("Big launch in 3 waves")
@@ -72,7 +72,7 @@ func test_shipyard_countdown_text() -> void:
 		if bool(entry["big_launch"]):
 			big += 1
 			assert_int(int(entry["count"])).is_greater(0)
-	assert_int(big).is_equal(2)  # a Dreadnought and a Carrier
+	assert_int(big).is_equal(1)  # a Dreadnought (M4.7: the Carrier beside it is gone)
 	# The strip draws it with its mark.
 	var strip: ForecastStrip = auto_free(ForecastStrip.new())
 	add_child(strip)
@@ -83,7 +83,7 @@ func test_shipyard_countdown_text() -> void:
 	for card: int in strip.card_count():
 		for icon: ForecastStrip.EntryIcon in strip.entries_of(card):
 			marked += 1 if icon.big_launch and icon.count > 0 else 0
-	assert_int(marked).is_equal(2)
+	assert_int(marked).is_equal(1)
 
 
 func test_comet_moves_in_map_and_its_orbit_is_drawn() -> void:

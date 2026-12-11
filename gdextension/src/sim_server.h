@@ -282,6 +282,7 @@ class SimServer : public Node {
   // ContinueEndless command (only accepted in Phase::Won).
   void continue_endless();
   // Times the waves have looped (0 = first pass) and whether the run is in endless.
+  Dictionary get_enrage();  // M4.7
   int64_t get_wave_loop() const { return static_cast<int64_t>(curr_->waveLoop); }
   bool is_endless() const { return curr_->endless; }
   // --- M4.4 (end) ---

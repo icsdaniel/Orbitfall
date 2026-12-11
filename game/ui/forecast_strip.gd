@@ -264,6 +264,9 @@ func _make_card(wave: Dictionary, is_next: bool, in_wave: bool, narrow: bool = f
 	head.add_child(sun)
 	if sun.light < 0.999:
 		head.add_child(UiKit.label("%d%%" % roundi(sun.light * 100.0), 17, Palette.SUN_WARM))
+	var rage: int = int(wave.get("enrage", 0))
+	if rage > 0:  # M4.7: an enraged wave says so on its card (its counts already include it)
+		head.add_child(UiKit.label("RAGE+%d" % rage, 15, Palette.THREAT))
 	var entries: Array = wave.get("entries", [])
 	if entries.is_empty():
 		return card
@@ -321,7 +324,8 @@ func _find_def(defs: Array[Dictionary], key: Variant) -> Dictionary:
 func _sign(forecast: Array[Dictionary]) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	for wave: Dictionary in forecast:
-		parts.append("%s:%s:%s" % [wave.get("wave"), wave.get("light_mult"), wave.get("exact")])
+		parts.append("%s:%s:%s:%s" % [wave.get("wave"), wave.get("light_mult"), wave.get("exact"),
+			wave.get("enrage", 0)])
 		var entries: Array = wave.get("entries", [])
 		for entry: Dictionary in entries:
 			parts.append("%s,%s,%s,%s,%s,%s" % [

@@ -1653,6 +1653,14 @@ var scout_cost: float = 30.0
 var scout_waves: int = 3
 
 
+## M4.7: the mock never enrages unless a test sets `enrage`.
+var enrage: Dictionary = {}
+
+
+func get_enrage() -> Dictionary:
+	return enrage.duplicate()
+
+
 func get_scout_rules() -> Dictionary:
 	return {"cost": scout_cost, "waves": scout_waves}
 
