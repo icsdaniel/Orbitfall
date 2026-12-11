@@ -1,0 +1,52 @@
+{
+  "id": "m4_sector_b",
+  "planet": "large",
+  "sun": "default",
+  "autoStartSeconds": 0,
+  "startStardust": 400,
+  "extraLanes": [
+    { "id": "C", "bearingDeg": 330 }
+  ],
+  "sector": {
+    "planets": [
+      { "planet": "shipyard", "lane": "A", "distance": 3400, "distanceJitter": 300 },
+      { "planet": "bastion", "lane": "B", "distance": 3800, "distanceJitter": 300 },
+      { "planet": "comet", "lane": "C", "distance": 3000, "distanceJitter": 200 }
+    ]
+  },
+  "waves": [
+    { "wave": 1, "lightMult": 1.0, "spawnSeconds": 16,
+      "spawns": [ {"lane": "A", "enemy": "drifter_red", "count": 8},
+                  {"lane": "B", "enemy": "drifter_red", "count": 6},
+                  {"lane": "C", "enemy": "drifter_red", "count": 6} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 2, "lightMult": 1.0, "spawnSeconds": 16,
+      "spawns": [ {"lane": "A", "fromPlanet": true, "count": 4},
+                  {"lane": "B", "fromPlanet": true, "count": 8},
+                  {"lane": "C", "fromPlanet": true, "count": 10} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 3, "lightMult": 1.0, "spawnSeconds": 17,
+      "spawns": [ {"lane": "A", "fromPlanet": true, "count": 4},
+                  {"lane": "B", "fromPlanet": true, "count": 10},
+                  {"lane": "C", "fromPlanet": true, "count": 12} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 4, "lightMult": 1.0, "spawnSeconds": 18,
+      "spawns": [ {"lane": "B", "boss": true},
+                  {"lane": "A", "fromPlanet": true, "count": 5},
+                  {"lane": "B", "fromPlanet": true, "count": 6},
+                  {"lane": "C", "fromPlanet": true, "count": 14} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 5, "lightMult": 0.8, "spawnSeconds": 18,
+      "spawns": [ {"lane": "C", "boss": true},
+                  {"lane": "A", "fromPlanet": true, "count": 5},
+                  {"lane": "B", "fromPlanet": true, "count": 14},
+                  {"lane": "C", "fromPlanet": true, "count": 16} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 6, "lightMult": 1.0, "spawnSeconds": 19,
+      "spawns": [ {"lane": "A", "boss": true},
+                  {"lane": "A", "fromPlanet": true, "count": 6},
+                  {"lane": "B", "fromPlanet": true, "count": 16},
+                  {"lane": "C", "fromPlanet": true, "count": 18} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} }
+  ]
+}

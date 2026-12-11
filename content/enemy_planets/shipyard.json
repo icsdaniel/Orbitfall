@@ -1,0 +1,23 @@
+{
+  "id": "shipyard",
+  "name": "Shipyard",
+  "hp": 380,
+  "shield": 60,
+  "dim": 0.85,
+  "reward": 150,
+  "radius": 160,
+  "bigLaunch": {
+    "every": 3,
+    "spawns": [
+      { "enemy": "dreadnought", "count": 1 },
+      { "enemy": "carrier", "count": 1 }
+    ]
+  },
+  "boss": "shipyard_flagship",
+  "spawnTable": [
+    { "enemy": "drifter_blue", "weight": 50 },
+    { "enemy": "carrier", "weight": 30 },
+    { "enemy": "drifter_red", "weight": 20 }
+  ],
+  "visual": { "shape": "circle", "color": "enemy_planet.shipyard" }
+}

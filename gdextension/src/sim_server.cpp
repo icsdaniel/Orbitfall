@@ -50,7 +50,8 @@ const char* const kEventNames[] = {
     "WeakPointHit",  // M2.4
     "EnemyPlanetDestroyed",  // M4.2
     "EnemyPlanetScouted",    // M4.3
-    "ChildrenLaunched"};     // M4.5
+    "ChildrenLaunched",      // M4.5
+    "EnemyMoonDestroyed"};   // M4.6
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");

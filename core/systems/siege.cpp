@@ -89,14 +89,26 @@ void siege(World& world, float dt) {
   for (SiegeShell& shell : world.siegeShells) {
     if (!shell.active) continue;
     const EnemyPlanetState& p = world.enemyPlanets[static_cast<size_t>(shell.planet)];
-    const float r = db.enemyPlanets[static_cast<size_t>(p.def)].radius;
+    // M4.6: a shell homes on a moving (Comet) planet; it lands on a Bastion's
+    // moon orbit while a moon stands.
+    if (p.alive && db.enemyPlanets[static_cast<size_t>(p.def)].orbitSpeed != 0.0f) {
+      const float hx = p.x - shell.x, hy = p.y - shell.y;
+      const float len = std::sqrt(hx * hx + hy * hy);
+      const float speed = std::sqrt(shell.vx * shell.vx + shell.vy * shell.vy);
+      if (len > 0.0f) {
+        shell.vx = hx / len * speed;
+        shell.vy = hy / len * speed;
+      }
+    }
+    const float r = planetHitRadius(world, shell.planet);
     shell.x += shell.vx * dt;
     shell.y += shell.vy * dt;
     const float dx = p.x - shell.x, dy = p.y - shell.y;
     const bool reached = dx * dx + dy * dy <= r * r || dx * shell.vx + dy * shell.vy <= 0.0f;
     if (!reached) continue;
     shell.active = false;
-    damageEnemyPlanet(world, static_cast<uint32_t>(shell.planet), shell.damage);  // 0 if it died already
+    // 0 if it died already; M4.6: the moon nearest where it lands takes it.
+    damageEnemyPlanet(world, static_cast<uint32_t>(shell.planet), shell.damage, shell.x, shell.y);
     if (!world.running()) return;  // that was the last planet: the run is won
   }
 }

@@ -1,0 +1,8 @@
+{
+  "id": "comet_herald", "behavior": "lane", "layers": 1, "hp": 200,
+  "speed": 20, "size": 30, "landDamage": 30, "bounty": 60,
+  "traits": [], "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
+  "boss": { "name": "Comet Herald" },
+  "launches": { "enemy": "dart", "count": 4, "every": 4, "total": 20 },
+  "shape": "star", "visual": { "color": "enemy_planet.comet" }
+}

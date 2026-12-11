@@ -112,7 +112,7 @@ TEST_CASE("M4.5 bosses: one star per planet with an HP bar and one behaviour hoo
   }
   int bosses = 0;
   for (const EnemyDef& e : db.enemies) bosses += e.boss ? 1 : 0;
-  CHECK(bosses == 4);
+  CHECK(bosses == 7);  // M4.6: + one per batch 2 planet
 }
 
 TEST_CASE("M4.5 planet gimmicks: Hive curve, Forge shell and Carriers, Veil veiled, Garden regrow") {
@@ -171,7 +171,7 @@ TEST_CASE("M4.5 m4_sector4: four lanes (two added by the set), four planets, one
   CHECK(bosses.size() == 4);
   // Older sets have no extra lanes.
   for (const WaveSetDef& other : db.waveSets)
-    if (other.id != "m4_sector4") CHECK_MESSAGE(other.hosts.empty(), other.id);
+    if (other.id != "m4_sector4" && other.id != "m4_sector_b") CHECK_MESSAGE(other.hosts.empty(), other.id);
 }
 
 TEST_CASE("M4.5 loader rejects broken launches, bosses, boss entries and extra lanes") {

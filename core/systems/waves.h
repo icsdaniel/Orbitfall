@@ -44,6 +44,11 @@ struct ForecastEntry {
   // bearing). `boss` marks an entry whose enemy is a boss.
   bool hidden = false;
   bool boss = false;
+  // M4.6: a Shipyard's big launch (its count is always shown: it is not
+  // rolled), and for a Comet's lane the turn its bearing makes over the
+  // wave's spawn window (laneBearing is where it starts).
+  bool bigLaunch = false;
+  float laneSweep = 0.0f;
 };
 
 struct WaveForecast {

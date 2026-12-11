@@ -114,7 +114,7 @@ TEST_CASE("M4.3 m4_sector: most entries are planet budgets on the owning planet"
   CHECK(budgets * 2 > total);
   // The older wave sets have no budgets.
   for (const WaveSetDef& other : db.waveSets) {
-    if (other.id == "m4_sector" || other.id == "m4_sector4") continue;
+    if (other.id.rfind("m4_", 0) == 0) continue;  // the M4 demo sets
     for (const WaveDef& wave : other.waves)
       for (const SpawnDef& sp : wave.spawns) CHECK_MESSAGE(sp.planet == kNoIndex, other.id);
   }

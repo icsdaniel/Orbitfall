@@ -101,7 +101,7 @@ TEST_CASE("home planets: a planet without the wave set's lanes does not fit") {
   CHECK_FALSE(copy.planet_fits_wave_set(0, copy.planet_index("small")));
   CHECK(copy.planet_fits_wave_set(0, copy.planet_index("medium")));
   CHECK_FALSE(copy.planet_fits_wave_set(0, 99));
-  CHECK_FALSE(copy.planet_fits_wave_set(7, 0));
+  CHECK_FALSE(copy.planet_fits_wave_set(99, 0));
 }
 
 }  // TEST_SUITE

@@ -1,0 +1,18 @@
+{
+  "id": "bastion",
+  "name": "Bastion",
+  "hp": 320,
+  "shield": 0,
+  "dim": 0.85,
+  "reward": 150,
+  "radius": 150,
+  "moons": { "count": 3, "hp": 90, "orbitRadius": 270, "radius": 45 },
+  "boss": "bastion_warden",
+  "spawnTable": [
+    { "enemy": "bulwark", "weight": 40 },
+    { "enemy": "brick", "weight": 30 },
+    { "enemy": "drifter_green", "weight": 20 },
+    { "enemy": "drifter_blue", "weight": 10 }
+  ],
+  "visual": { "shape": "circle", "color": "enemy_planet.bastion" }
+}
