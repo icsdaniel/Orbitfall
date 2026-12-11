@@ -33,7 +33,7 @@
       "forecast": {"exactAhead": 1, "iconsAhead": 3} },
     { "wave": 6, "lightMult": 1.0, "spawnSeconds": 20,
       "spawns": [ {"lane": "A", "enemy": "eclipser", "count": 1},
-                  {"lane": "A", "fromPlanet": true, "count": 34},
+                  {"lane": "A", "fromPlanet": true, "count": 26},
                   {"lane": "B", "fromPlanet": true, "count": 100} ],
       "forecast": {"exactAhead": 1, "iconsAhead": 3} }
   ]

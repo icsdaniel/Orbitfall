@@ -54,6 +54,10 @@ struct ForecastEntry {
 struct WaveForecast {
   int wave = 0;  // 1-based wave number
   int loop = 0;  // M4.4: wave-set loop it belongs to (0 = first pass; counts are scaled for it)
+  // M4.7: enrage steps of this wave (0 = calm; its budget counts include them)
+  // and the toughness its enemies get (loop x enrage; damage taken is divided by it).
+  int enrage = 0;
+  float toughness = 1.0f;
   float lightMult = 1.0f;
   bool exact = false;                  // counts and ghost arcs are given
   std::vector<ForecastEntry> entries;  // empty beyond the icon range: light level only
@@ -80,11 +84,12 @@ std::vector<WaveForecast> forecast(const World& world, int count);
 // M2.10: one forecast entry per volley of `wave` (count -1 unless `exact`).
 void appendVolleyEntries(const WaveDef& wave, bool exact, std::vector<ForecastEntry>& out);
 
-// M4.5: units spawn entry `spawn` of a wave sends `loopsAhead` loops past the
-// current one: the M4.4 loop scaling, then (budget entries only) its planet's
-// Hive spawn multiplier: the one fixed at wave start when `live` (the wave in
-// flight), else the one its HP gives now (what the next wave start will fix).
-int entryCount(const World& world, const SpawnDef& spawn, uint32_t loopsAhead, bool live);
+// M4.5: units spawn entry `spawn` of wave `index` sends `loopsAhead` loops past
+// the current one: the M4.4 loop scaling, then (budget entries only) its
+// planet's Hive spawn multiplier: the one fixed at wave start when `live` (the
+// wave in flight), else the one its HP gives now (what the next wave start
+// will fix), times the M4.7 enrage count multiplier of that wave.
+int entryCount(const World& world, const SpawnDef& spawn, size_t index, uint32_t loopsAhead, bool live);
 
 // --- M4.3 weighted spawn tables ---
 

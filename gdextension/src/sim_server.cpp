@@ -239,6 +239,7 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_siege_shells"), &SimServer::get_siege_shells);
   ClassDB::bind_method(D_METHOD("continue_endless"), &SimServer::continue_endless);
   ClassDB::bind_method(D_METHOD("get_wave_loop"), &SimServer::get_wave_loop);
+  ClassDB::bind_method(D_METHOD("get_enrage"), &SimServer::get_enrage);  // M4.7
   ClassDB::bind_method(D_METHOD("is_endless"), &SimServer::is_endless);
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
@@ -1519,6 +1520,8 @@ Dictionary forecast_to_dict(const orbitfall::WaveForecast& f) {
   Dictionary d;
   d["wave"] = f.wave;
   d["loop"] = f.loop;  // M4.4
+  d["enrage"] = f.enrage;        // M4.7: enrage steps (0 = calm); counts already include them
+  d["toughness"] = f.toughness;  // M4.7: loop x enrage; damage taken is divided by it
   d["light_mult"] = f.lightMult;
   d["exact"] = f.exact;
   Array entries;
@@ -1569,6 +1572,29 @@ TypedArray<Dictionary> SimServer::get_forecast(int64_t count) {
   }
   for (const orbitfall::WaveForecast& f : orbitfall::forecast(w, upcoming)) out.push_back(forecast_to_dict(f));
   return out;
+}
+
+// M4.7 enrage (run pacing): after_waves (0 = this run never enrages), the
+// run's number of the next wave to start (the wave in flight during a wave),
+// its enrage steps, and the per-wave multipliers.
+Dictionary SimServer::get_enrage() {
+  Dictionary d;
+  d["after_waves"] = 0;
+  d["wave_number"] = 0;
+  d["steps"] = 0;
+  d["count_mult_per_wave"] = 1.0f;
+  d["toughness_mult_per_wave"] = 1.0f;
+  if (!contentLoaded_) return d;
+  wait_idle();  // reads the World
+  const orbitfall::World& w = sim_->world();
+  if (w.waveSet == nullptr || w.waveCount() == 0) return d;
+  const size_t index = w.waveIndex < w.waveCount() ? w.waveIndex : w.waveCount() - 1;
+  d["after_waves"] = static_cast<int64_t>(orbitfall::enrageAfterWaves(w));
+  d["wave_number"] = static_cast<int64_t>(orbitfall::runWaveNumber(w, index));
+  d["steps"] = static_cast<int64_t>(orbitfall::enrageSteps(w, index));
+  d["count_mult_per_wave"] = content_.rules.enrage.countMultPerWave;
+  d["toughness_mult_per_wave"] = content_.rules.enrage.toughnessMultPerWave;
+  return d;
 }
 
 Dictionary SimServer::get_debug_stats() const {

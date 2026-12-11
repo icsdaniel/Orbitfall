@@ -516,6 +516,7 @@ struct WaveSetDef {  // one file under content/waves/
   float startStardust = -1.0f;    // M2.10: < 0 = the planet's startStardust (demo sets may start richer)
   std::vector<WaveDef> waves;
   std::vector<SectorPlanetDef> sector;  // M4.2: empty = no enemy planets (every lane always sends)
+  int enrageAfterWaves = -1;  // M4.7: sector "enrageAfterWaves"; < 0 = rules.enrage.afterWaves
   // M4.5 "extraLanes": lanes this wave set adds to whichever home planet plays
   // it (after the planet's own), so a four-planet sector runs on a two-lane
   // planet without changing the planet or any other wave set. hosts[p] is
@@ -584,6 +585,20 @@ struct EndlessRulesDef {
   float countMultPerLoop = 1.15f;
 };
 
+// M4.7 enrage (rules.json "enrage", optional; off when afterWaves is 0). The
+// run pacing clock of a sector run: once the run has played afterWaves waves
+// (every loop counted), every later wave is "enraged" by one more step while
+// enemy planets live. Each step multiplies the living planets' budget counts
+// by countMultPerWave and enemy toughness by toughnessMultPerWave,
+// compounding, on top of the M4.4 loop scaling. Known from the wave number
+// alone, so the forecast shows it ahead. A wave set's sector may set its own
+// "enrageAfterWaves".
+struct EnrageRulesDef {
+  int afterWaves = 0;
+  float countMultPerWave = 1.0f;
+  float toughnessMultPerWave = 1.0f;
+};
+
 struct RulesDef {  // content/rules.json: global tunables
   int tickRate = 30;
   float killBounty = 1.0f;  // multiplier on EnemyDef::bounty
@@ -614,6 +629,7 @@ struct RulesDef {  // content/rules.json: global tunables
   float favorShare = 0.25f;
   int scoutWaves = 3;
   EndlessRulesDef endless;  // M4.4
+  EnrageRulesDef enrage;    // M4.7
 };
 
 struct ContentDB {

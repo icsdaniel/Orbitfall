@@ -79,7 +79,7 @@ TEST_CASE("M4.3 spawn tables: Forge about half Bricks, Hive mostly drifters and 
   const EnemyPlanetDef& forge = db.enemyPlanets[static_cast<size_t>(db.enemy_planet_index("forge"))];
   const EnemyPlanetDef& hive = db.enemyPlanets[static_cast<size_t>(db.enemy_planet_index("hive"))];
   CHECK(forge.spawnTable.size() == 4);  // M4.5: + a few Carriers
-  CHECK(share(forge, db.enemy_index("brick")) == doctest::Approx(50.0 / 106.0));
+  CHECK(share(forge, db.enemy_index("brick")) == doctest::Approx(50.0 / 104.0));
   CHECK(share(hive, db.enemy_index("drifter_green")) + share(hive, db.enemy_index("dart")) ==
         doctest::Approx(0.8));
   CHECK(db.rules.favorShare == doctest::Approx(0.3));
@@ -136,7 +136,7 @@ TEST_CASE("M4.3 loader rejects broken spawn tables and budgets") {
     { "enemy": "brick", "weight": 50 },
     { "enemy": "drifter_blue", "weight": 25 },
     { "enemy": "drifter_green", "weight": 25 },
-    { "enemy": "carrier", "weight": 6 }
+    { "enemy": "carrier", "weight": 4 }
   ],)";
   CHECK(anyContains(errorsWith("enemy_planets/forge.json", noTable, "\"favors\": [\"brick\"],"), "m4_sector.json",
                     "has no 'spawnTable'"));

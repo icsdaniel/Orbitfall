@@ -9,10 +9,10 @@
   "moons": { "count": 3, "hp": 90, "orbitRadius": 270, "radius": 45 },
   "boss": "bastion_warden",
   "spawnTable": [
-    { "enemy": "bulwark", "weight": 40 },
-    { "enemy": "brick", "weight": 30 },
-    { "enemy": "drifter_green", "weight": 20 },
-    { "enemy": "drifter_blue", "weight": 10 }
+    { "enemy": "bulwark", "weight": 30 },
+    { "enemy": "brick", "weight": 20 },
+    { "enemy": "drifter_green", "weight": 28 },
+    { "enemy": "drifter_blue", "weight": 15 }
   ],
   "visual": { "shape": "circle", "color": "enemy_planet.bastion" }
 }

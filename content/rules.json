@@ -15,6 +15,7 @@
   "favorShare": 0.3,
   "focus": { "bonusPerExtra": 0.25, "cap": 0.5, "radius": 50, "minAltitude": 10, "lensMerge": true, "preferZone": true },
   "endless": { "hpMultPerLoop": 1.25, "countMultPerLoop": 1.15 },
+  "enrage": { "afterWaves": 18, "countMultPerWave": 1.15, "toughnessMultPerWave": 1.15 },
   "instability": {
     "curve": [[0, 0], [1, 0.2], [2, 0.45], [3, 0.8], [4, 1.2], [6, 2.2]],
     "threshold": 1.0,

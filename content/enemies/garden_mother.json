@@ -1,5 +1,5 @@
 {
-  "id": "garden_mother", "behavior": "lane", "layers": 1, "hp": 260,
+  "id": "garden_mother", "behavior": "lane", "layers": 1, "hp": 130,
   "speed": 14, "size": 34, "landDamage": 30, "bounty": 60,
   "traits": [], "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
   "boss": { "name": "Garden Mother" },

@@ -124,6 +124,7 @@ struct RunResult {
   // loops its waves until its planets are dead).
   uint32_t planetsDestroyed = 0;
   uint32_t waveLoop = 0;
+  uint32_t wavesPlayed = 0;  // M4.7: waves started over the run, every loop counted (run length)
   uint64_t hash = 0;
   // M3.1: most entities alive at once over the run (sizes the stress scenarios).
   uint32_t peakEnemies = 0, peakProjectiles = 0, peakFalling = 0;

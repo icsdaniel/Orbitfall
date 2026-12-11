@@ -237,7 +237,12 @@ func _refresh_map_card() -> void:
 	map_card.visible = not p.is_empty()
 	if p.is_empty():
 		return
-	_set_text(_map_card_text, map_card_text(p))
+	var text: String = map_card_text(p)
+	if bool(p.get("alive", true)) and sim.has_method(&"get_enrage"):  # M4.7
+		var line: String = enrage_text(sim.get_enrage())
+		if line != "":
+			text += "\n" + line
+	_set_text(_map_card_text, text)
 	var index: int = int(p.get("index", -1))
 	map_timeline.set_data(map_overlay.forecast, index, int(sim.get_phase()) == PHASE_WAVE, _enemy_defs)
 	_refresh_scout_button(p)
@@ -303,6 +308,22 @@ func map_card_text(p: Dictionary) -> String:
 	if alive:
 		lines.append_array(gimmick_lines(p, _enemy_names))  # M4.5
 	return "\n".join(lines)
+
+
+## M4.7: the run pacing clock on the Map card (from get_enrage): when the
+## planets enrage, or how hard they are raging now; "" when this run never does.
+static func enrage_text(info: Dictionary) -> String:
+	var after: int = int(info.get("after_waves", 0))
+	if after <= 0:
+		return ""
+	var steps: int = int(info.get("steps", 0))
+	if steps > 0:
+		return "ENRAGED (W%d): units ×%.2f, toughness ×%.2f, worse each wave" % [
+			int(info.get("wave_number", 0)),
+			pow(float(info.get("count_mult_per_wave", 1.0)), steps),
+			pow(float(info.get("toughness_mult_per_wave", 1.0)), steps)]
+	var away: int = after + 1 - int(info.get("wave_number", 0))
+	return "Enrages from run wave %d (%s)" % [after + 1, "next wave" if away <= 0 else "in %d waves" % away]
 
 
 ## M4.5: one line per planet gimmick (from get_enemy_planets) and its boss.

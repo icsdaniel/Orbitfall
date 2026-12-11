@@ -126,6 +126,10 @@ struct Bot {
   // planet plays the same plan; on the 36-slot medium planet these are the M1
   // lists {3, 4, 2, 5, 1, 6}, {17, 16, 18, 15, 19, 14}, ...) ---
   std::vector<int> laneA, laneB;  // towers under each lane, best first
+  // M4.7: every lane, A and B first, then a wave set's extra lanes (M4.5
+  // extraLanes); on two-lane planets just {laneA, laneB}, so M1-M2 runs are
+  // unchanged.
+  std::vector<std::vector<int>> m1Lanes = std::vector<std::vector<int>>(2);
   std::vector<int> chaserPanels, chaserTowers;
 
   int slotAt(int i) {
@@ -158,6 +162,8 @@ struct Bot {
     const float a = w.planet->lanes[0].bearing, b = w.planet->lanes[1].bearing;
     laneA = m1LaneSlots(a, b);
     laneB = m1LaneSlots(b, a);
+    m1Lanes = {laneA, laneB};
+    for (size_t l = 2; l < w.planet->lanes.size(); ++l) m1Lanes.push_back(m1LaneSlots(w.planet->lanes[l].bearing, a));
     static const int panels[] = {0, -1, 1, -2, 2, -3}, towers[] = {3, -4, 4, -5, 5, -6};
     for (int q : panels) chaserPanels.push_back(slotAt(q));
     for (int t : towers) chaserTowers.push_back(slotAt(t));
@@ -368,9 +374,17 @@ struct Bot {
   void planTowers() {
     // Lane A opens the run; afterwards keep the lanes level, A first.
     for (int guard = 0; guard < 16; ++guard) {
-      const bool a = towersOn(laneA) <= towersOn(laneB);
-      if (!buyTower(a ? laneA : laneB)) break;
+      if (!buyTower(m1Lanes[leastLane()])) break;
     }
+  }
+
+  // M4.7: the M1 lane with the fewest towers (ties: the earliest, so lane A
+  // first as in M1).
+  size_t leastLane() {
+    size_t least = 0;
+    for (size_t l = 1; l < m1Lanes.size(); ++l)
+      if (towersOn(m1Lanes[l]) < towersOn(m1Lanes[least])) least = l;
+    return least;
   }
 
   void planChaser() {
@@ -396,8 +410,8 @@ struct Bot {
   }
 
   void planSensible() {
-    std::vector<int> reserved = laneA;
-    reserved.insert(reserved.end(), laneB.begin(), laneB.end());
+    std::vector<int> reserved;
+    for (const std::vector<int>& lane : m1Lanes) reserved.insert(reserved.end(), lane.begin(), lane.end());
     World& w = world();
     const float drift = w.sun ? w.sun->speed * expectedWaveSeconds() : 0.0f;
     const float centre = wrapTau(w.sunBearing + 0.5f * drift);  // rotation stays near 0
@@ -418,7 +432,8 @@ struct Bot {
     static const int wantPanels[] = {1, 2, 4, 5, 5, 6, 6, 4};
     const uint32_t k = wave < 8 ? wave : 7;
     while (towersOn(laneA) < wantA[k] && buyTower(laneA)) {}
-    while (towersOn(laneB) < wantB[k] && buyTower(laneB)) {}
+    for (size_t l = 1; l < m1Lanes.size(); ++l)  // M4.7: extra lanes as lane B
+      while (towersOn(m1Lanes[l]) < wantB[k] && buyTower(m1Lanes[l])) {}
     // A shadow caster is forecast: it will hover on the sun line, out of the
     // lane towers' arcs, so put a Gatling under the sun to shoot it down.
     for (uint32_t i = 0; i < w.slotCount(); ++i) {
@@ -462,8 +477,10 @@ struct Bot {
       return;
     }
     for (int guard = 0; guard < 8; ++guard) {
-      const bool a = towersOn(laneA) <= towersOn(laneB);
-      if (!buyTower(a ? laneA : laneB) && !buyTower(a ? laneB : laneA)) break;
+      const size_t least = leastLane();
+      bool bought = buyTower(m1Lanes[least]);
+      for (size_t l = 0; !bought && l < m1Lanes.size(); ++l) bought = l != least && buyTower(m1Lanes[l]);
+      if (!bought) break;
     }
     upgradeSiege();  // M4.4
   }
@@ -1303,6 +1320,7 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
       switch (e.type) {
         case EventType::WaveStarted:
           current = static_cast<uint32_t>(e.a);
+          ++r.wavesPlayed;  // M4.7
           if (current < r.waves.size()) r.waves[current].started = true;
           break;
         case EventType::WaveCleared:
