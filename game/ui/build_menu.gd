@@ -188,7 +188,9 @@ func open_empty(
 		var cost: float = float(def.get("cost", 0.0))
 		var label: String = "%s   %d" % [str(def.get("name", def.get("id", "?"))), roundi(cost)]
 		var footprint: int = int(def.get("footprint", 1))
-		if footprint > 1:
+		if bool(def.get("siege", false)):  # M4.4: shells ignore enemies
+			label += "  (planets only)"
+		elif footprint > 1:
 			label += "  (%d slots)" % footprint
 		var b: Button = UiKit.button(label, Vector2(BUTTON_WIDTH, BUTTON_HEIGHT))
 		b.name = "Building%d" % index

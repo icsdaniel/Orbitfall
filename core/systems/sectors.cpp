@@ -4,6 +4,7 @@
 
 #include "sim/world.h"
 #include "systems/buildings.h"
+#include "systems/endless.h"
 
 namespace orbitfall {
 
@@ -43,7 +44,7 @@ float sectorDimming(const World& world) {
 }
 
 bool laneOpen(const World& world, int lane) {
-  if (world.enemyPlanetCount == 0) return true;
+  if (world.enemyPlanetCount == 0 || world.endless) return true;  // M4.4: endless opens every lane again
   for (uint32_t i = 0; i < world.enemyPlanetCount; ++i) {
     if (world.enemyPlanets[i].lane == lane && world.enemyPlanets[i].alive) return true;
   }
@@ -73,7 +74,11 @@ float damageEnemyPlanet(World& world, uint32_t index, float amount) {
     p.hp = 0.0f;
     p.alive = false;
     world.beamDimming = sectorDimming(world);  // restored at once; sunlight applies it next tick
-    world.emit(EventType::EnemyPlanetDestroyed, static_cast<int32_t>(index), p.def, p.x, p.y);
+    // M4.4: the planet's reward (event value), and the win once it was the last.
+    const float reward = world.content != nullptr ? world.content->enemyPlanets[static_cast<size_t>(p.def)].reward : 0.0f;
+    world.emit(EventType::EnemyPlanetDestroyed, static_cast<int32_t>(index), p.def, p.x, p.y, reward);
+    if (reward > 0.0f) addStardust(world, reward);
+    checkSectorVictory(world);
   }
   return absorbed + taken;
 }

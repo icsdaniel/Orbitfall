@@ -262,6 +262,10 @@ struct BuildingDef {
   // and the rotate-to-weak-point bot line up. Data only; the weak-point rule
   // itself applies to every shot.
   bool precision = false;
+  // M4.4 Siege Cannon: fires only at enemy planets (never at enemies), and only
+  // while a living planet lies within `arc` of its world aim axis; its shells
+  // fly to the planet (World::siegeShells) and hit shield, then HP.
+  bool siege = false;
   // Panels only.
   float panelRate = 0.0f;  // stardust per second at beamStrength 1
   // M2.7 drills: stardust per second whatever the light, and the drill's weight
@@ -414,6 +418,7 @@ struct EnemyPlanetDef {
   float shield = 0.0f;   // absorbed before HP; never regenerates (M4.2)
   float dim = 1.0f;      // beam multiplier while alive, (0, 1]
   float radius = 0.0f;   // world units; also its shadow disc
+  float reward = 0.0f;   // M4.4: stardust paid when it is destroyed
   std::vector<int> favors;  // enemy indices it favours (Map view icons); from spawnTable when it has one
   // M4.3 weighted spawn table: a "fromPlanet" budget draws each unit from it.
   struct SpawnWeight {
@@ -493,6 +498,15 @@ struct FocusRulesDef {
   bool preferZone = false;
 };
 
+// M4.4 endless (rules.json "endless", optional). Each time the wave set loops
+// (endless after victory, or a sector run whose planets outlive its last wave)
+// enemies are hpMultPerLoop times tougher and every spawn entry sends
+// countMultPerLoop times more units, compounding per loop.
+struct EndlessRulesDef {
+  float hpMultPerLoop = 1.25f;
+  float countMultPerLoop = 1.15f;
+};
+
 struct RulesDef {  // content/rules.json: global tunables
   int tickRate = 30;
   float killBounty = 1.0f;  // multiplier on EnemyDef::bounty
@@ -522,6 +536,7 @@ struct RulesDef {  // content/rules.json: global tunables
   // planet's favoured enemies (Map view icons).
   float favorShare = 0.25f;
   int scoutWaves = 3;
+  EndlessRulesDef endless;  // M4.4
 };
 
 struct ContentDB {

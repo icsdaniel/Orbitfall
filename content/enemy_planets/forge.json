@@ -4,6 +4,7 @@
   "hp": 300,
   "shield": 100,
   "dim": 0.85,
+  "reward": 150,
   "radius": 130,
   "spawnTable": [
     { "enemy": "brick", "weight": 50 },

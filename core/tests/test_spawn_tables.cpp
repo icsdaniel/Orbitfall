@@ -9,6 +9,7 @@
 
 #include "doctest/doctest.h"
 #include "sim/sim.h"
+#include "systems/endless.h"
 #include "systems/sectors.h"
 #include "systems/waves.h"
 #include "tiny_content.h"
@@ -296,4 +297,62 @@ TEST_CASE("M4.3 wave sets without budgets roll a plain copy and keep their hashe
     b.step();
   }
   CHECK(a.hash() == b.hash());
+}
+
+// M4.4 x M4.3: looped waves index the rolled spawns by the wave definition and
+// scale the rolled counts; the forecast still matches what spawns, and
+// scouting windows carry over into the next loop.
+TEST_CASE("M4.4 endless with spawn tables: rolled counts scale per loop and the forecast matches") {
+  const ContentDB db = tableContent();
+  Sim sim(runConfig(db));
+  World& w = sim.world();
+  REQUIRE(w.rolledFromTables);
+  damageEnemyPlanet(w, 0, 1000.0f);
+  damageEnemyPlanet(w, 1, 1000.0f);
+  REQUIRE(w.phase == Phase::Won);
+  REQUIRE(continueEndless(w));
+  for (int k = 0; k < 5; ++k) {  // all of loop 1 and the first wave of loop 2
+    CAPTURE(k);
+    REQUIRE(w.phase == Phase::Intermission);
+    const std::vector<WaveForecast> f = forecast(w, 2);
+    REQUIRE(f.size() == 2);
+    REQUIRE(f[0].exact);
+    int promised = 0, rolled = 0;
+    for (const ForecastEntry& e : f[0].entries) promised += e.count;
+    for (const SpawnDef& sp : w.waveSpawns(w.waveIndex))
+      rolled += loopSpawnCount(db.rules, sp.count, w.waveLoop);
+    CHECK(promised == rolled);
+    const uint32_t before = w.enemiesSpawned;
+    REQUIRE(startWave(w));
+    for (int t = 0; t < 30 * 300 && w.phase == Phase::Wave; ++t) {
+      w.planetHp = 1.0e6f;
+      sim.step();
+    }
+    CHECK(static_cast<int>(w.enemiesSpawned - before) == promised);
+  }
+  CHECK(w.waveLoop == 2);
+}
+
+TEST_CASE("M4.4 scouting carries over into the next wave-set loop") {
+  const ContentDB db = tableContent();
+  Sim sim(runConfig(db));
+  World& w = sim.world();
+  w.stardust = 100.0f;
+  w.waveIndex = 3;  // the last wave, in the intermission: scouting reaches into loop 1
+  REQUIRE(scoutEnemyPlanet(w, 0));
+  CHECK(w.enemyPlanets[0].scoutedThrough == 4);
+  auto shown = [&](size_t index, uint32_t ahead) {
+    const WaveForecast f = forecastWave(w, index, false, true, false, ahead);
+    for (const ForecastEntry& e : f.entries)
+      if (e.source == 0) return e.count >= 0;
+    return false;
+  };
+  CHECK(shown(3, 0));
+  CHECK(shown(0, 1));   // loop 1, wave 1
+  CHECK_FALSE(shown(1, 1));
+  nextLoop(w);
+  CHECK(w.enemyPlanets[0].scoutedThrough == 0);
+  CHECK(shown(0, 0));
+  CHECK_FALSE(shown(1, 0));
+  CHECK(w.enemyPlanets[1].scoutedThrough == -1);
 }

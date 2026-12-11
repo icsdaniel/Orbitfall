@@ -19,6 +19,7 @@ const BuildingDef* towerDef(const World& world, const BuildingSlot& b) {
   if (b.type < 0) return nullptr;
   const BuildingDef& def = world.content->buildings[static_cast<size_t>(b.type)];
   if (def.kind != BuildingKind::Tower || !def.hasProjectile) return nullptr;
+  if (def.siege) return nullptr;  // M4.4: fires only at enemy planets (systems/siege.h)
   return &def;
 }
 
@@ -212,6 +213,7 @@ bool damageEnemy(World& world, uint32_t i, float damage, DamageType type, float 
   EnemyPool& e = world.enemies;
   if (i >= e.count || (e.flags[i] & kEnemyDead) || !(damage > 0.0f)) return false;
   e.calm[i] = 0.0f;  // M2.5 Regrow: any hit restarts the regrow timer
+  if (world.enemyToughness != 1.0f) damage /= world.enemyToughness;  // M4.4: looped waves are tougher
   if (e.shield[i] > 0.0f) {
     const float sm = shieldMultiplier(db, type) * (shieldBonus > 0.0f ? shieldBonus : 1.0f);
     const float onShield = damage * sm;

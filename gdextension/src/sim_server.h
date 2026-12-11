@@ -270,6 +270,21 @@ class SimServer : public Node {
   void scout_enemy_planet(int64_t index);
   Dictionary get_scout_rules() const;
   // --- M4.2 enemy planets (end) ---
+  // --- M4.4 Siege Cannon and endless ---
+  // Aim help for the Siege Cannon: {active, site, planet (index), bearing
+  // (world angle of the planet), turn (rad, + = the ">" button, against the
+  // interpolated rotation), window (the cannon's half-arc), locked, pos
+  // (planet centre), distance}. {active: false} without a siege tower or a
+  // living planet.
+  Dictionary get_siege_hint() const;
+  // Shells in flight, interpolated: x, y, vx, vy per shell.
+  PackedFloat32Array get_siege_shells() const;
+  // ContinueEndless command (only accepted in Phase::Won).
+  void continue_endless();
+  // Times the waves have looped (0 = first pass) and whether the run is in endless.
+  int64_t get_wave_loop() const { return static_cast<int64_t>(curr_->waveLoop); }
+  bool is_endless() const { return curr_->endless; }
+  // --- M4.4 (end) ---
 
   // --- extras (not in CONTRACT.md) ---
   // Colours for palette keys that are not colour tiers ("enemy.eclipser"); default white.

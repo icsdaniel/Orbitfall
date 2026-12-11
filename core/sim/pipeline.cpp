@@ -2,6 +2,7 @@
 
 #include "sim/world.h"
 #include "systems/falling.h"
+#include "systems/siege.h"
 #include "systems/systems.h"
 
 namespace orbitfall {
@@ -32,6 +33,7 @@ Pipeline defaultPipeline() {
   p.add("towerTargeting", towerTargeting);
   p.add("towerFire", towerFire);
   p.add("beamFire", beamFire);  // M2.6: Sun Lens beams (continuous, no projectile)
+  p.add("siege", siege);        // M4.4: Siege Cannons fire at enemy planets; shells fly and hit
   p.add("projectileMovement", projectileMovement);
   p.add("collisions", collisions);
   // M2.10: falling objects move and are telegraphed, shields recharge and

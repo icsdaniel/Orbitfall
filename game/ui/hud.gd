@@ -6,6 +6,7 @@ extends CanvasLayer
 ## It reads SimServer snapshot getters every frame and never simulates.
 
 signal restart_requested
+signal continue_requested  # M4.4: endless after victory
 signal debug_toggle_requested
 
 const PHASE_INTERMISSION: int = 0
@@ -176,6 +177,7 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 
 	end_screen = EndScreen.new()
 	end_screen.restart_requested.connect(func() -> void: restart_requested.emit())
+	end_screen.continue_requested.connect(func() -> void: continue_requested.emit())
 	root.add_child(end_screen)
 	_interactive.append(end_screen)
 
@@ -207,7 +209,10 @@ func refresh() -> void:
 	_set_text(_hp_text, "HP %d / %d" % [ceili(hp), roundi(hp_max)])
 	var wave_count: int = sim.get_wave_count()
 	var wave_index: int = sim.get_wave_index()
-	_set_text(_wave, "Wave %d / %d" % [mini(wave_index + 1, wave_count), wave_count])
+	var wave_line: String = wave_text(sim, wave_index, wave_count)
+	if wave_line != _wave.text:  # M4.4: loop texts are longer; keep the bar clear of the forecast
+		_wave.add_theme_font_size_override(&"font_size", 22 if wave_line.length() <= 11 else 18)
+	_set_text(_wave, wave_line)
 	start_button.visible = phase == PHASE_INTERMISSION
 	# The button names the view it goes to.
 	var view_text: String = bands.view_name(bands.next_view()).to_upper()
@@ -298,15 +303,33 @@ func _on_scout_pressed() -> void:
 		sim.scout_enemy_planet(index)  # the forecast picks it up on its next refresh
 
 
+## M4.4: "Wave 2 / 6", "W2/6 · loop 1" once a sector run's waves loop,
+## "Endless · loop 2" in endless (the hint line names the wave).
+static func wave_text(sim_node: Node, wave_index: int, wave_count: int) -> String:
+	var text: String = "Wave %d / %d" % [mini(wave_index + 1, wave_count), wave_count]
+	if sim_node == null or not sim_node.has_method(&"get_wave_loop"):
+		return text
+	var loop: int = int(sim_node.get_wave_loop())
+	if bool(sim_node.is_endless()):
+		return "Endless · loop %d" % loop
+	if loop > 0:
+		return "W%d/%d · loop %d" % [mini(wave_index + 1, wave_count), wave_count, loop]
+	return text
+
+
 func show_forecast(data: Array[Dictionary]) -> void:
 	forecast.set_sources(MapOverlay.fetch_planets(sim))  # M4.3: the planet each entry comes from
+	# M4.4: wide forecasts (spawn tables, endless loops) stop short of the stats bar.
+	forecast.max_width = root.size.x - 80.0 - (_top_bar.position.x + _top_bar.size.x + 12.0) \
+			if root.size.x > 0.0 else INF
 	forecast.show_forecast(data, sim != null and int(sim.get_phase()) == PHASE_WAVE)
 
 
-func show_end(won: bool, run_seed: int, waves_survived: int, wave_count: int) -> void:
+func show_end(won: bool, run_seed: int, waves_survived: int, wave_count: int,
+		can_continue: bool = false, detail: String = "") -> void:
 	build_menu.close()
 	codex.close()
-	end_screen.show_result(won, run_seed, waves_survived, wave_count)
+	end_screen.show_result(won, run_seed, waves_survived, wave_count, can_continue, detail)
 
 
 func hide_end() -> void:

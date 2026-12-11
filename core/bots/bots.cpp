@@ -17,6 +17,7 @@
 #include "sim/sim.h"
 #include "systems/combat.h"
 #include "systems/drills.h"
+#include "systems/siege.h"
 #include "systems/enemies.h"
 #include "systems/sun.h"
 #include "systems/upgrades.h"
@@ -103,6 +104,7 @@ struct Bot {
   int gatling, cannon, panel;
   int drill, cooler;  // M2.7; kNoIndex when the content has none
   int precision;  // M2.4: the first precision tower (the Lance), by data flag
+  int siegeTower;  // M4.4: the first siege tower (the Siege Cannon), by data flag
   float budget = 0.0f;  // stardust not yet committed this intermission
   float lastInput = 0.0f;
   uint32_t towersBought = 0;
@@ -114,7 +116,8 @@ struct Bot {
         panel(content.building_index("solar_panel")),
         drill(content.building_index("drill")),
         cooler(content.building_index("cooler")),
-        precision(firstPrecisionTower(content)) {
+        precision(firstPrecisionTower(content)),
+        siegeTower(firstSiegeTower(content)) {
     m1Layout();
   }
 
@@ -165,12 +168,19 @@ struct Bot {
     return kNoIndex;
   }
 
+  static int firstSiegeTower(const ContentDB& content) {
+    for (size_t i = 0; i < content.buildings.size(); ++i)
+      if (content.buildings[i].siege) return static_cast<int>(i);
+    return kNoIndex;
+  }
+
   World& world() { return sim.world(); }
 
   bool free(int slot) {
-    // Slots a small planet does not have are never free.
+    // Slots a small planet does not have are never free. M4.4: nor are the
+    // slots a wide building covers (`anchor`; the same as `type` for width 1).
     if (slot < 0 || slot >= static_cast<int>(world().slotCount())) return false;
-    return world().slots[static_cast<size_t>(slot)].type < 0;
+    return world().slots[static_cast<size_t>(slot)].anchor < 0;
   }
 
   bool buy(int slot, int building, float aim = 0.0f) {
@@ -246,6 +256,110 @@ struct Bot {
       }
     }
     return best;
+  }
+
+  // --- M4.4 Siege Cannon (sensible, upgrader, bank-and-drill, balance) ------
+  // In a sector run these bots save for one Siege Cannon once the lanes have
+  // their first towers, build it on the free pair of slots nearest a lane
+  // (so the turn to aim it costs the lane towers least) and, while no enemy
+  // is close, turn the planet so it points at the nearest living planet.
+
+  bool siegeBot() const {
+    return strategy == Strategy::Sensible || strategy == Strategy::Upgrader ||
+           strategy == Strategy::Balance;
+  }
+
+  // True while this bot should be saving for (or buying) a Siege Cannon.
+  bool wantsSiege() {
+    const World& w = world();
+    if (!siegeBot() || siegeTower < 0 || w.enemyPlanetCount == 0) return false;
+    bool alive = false;
+    for (uint32_t i = 0; i < w.enemyPlanetCount; ++i) alive = alive || w.enemyPlanets[i].alive;
+    if (!alive) return false;
+    for (uint32_t i = 0; i < w.slotCount(); ++i)
+      if (w.slots[i].type == siegeTower) return false;
+    for (int t : plannedTypes)
+      if (t == siegeTower) return false;
+    return true;
+  }
+
+  // Buys the Siege Cannon on the free slot pair nearest a lane bearing (at
+  // rotation 0), outside `reserved`; false when it cannot (yet).
+  bool buySiege(const std::vector<int>& reserved) {
+    const World& w = world();
+    const BuildingDef& def = db.buildings[static_cast<size_t>(siegeTower)];
+    if (def.cost > budget) return false;
+    const int n = static_cast<int>(w.slotCount());
+    const int width = def.footprint;
+    const float step = kTau / static_cast<float>(n);
+    int best = -1;
+    float bestOff = 0.0f;
+    for (int i = 0; i < n; ++i) {
+      bool ok = true;
+      for (int k = 0; k < width && ok; ++k) {
+        const int slot = (i + k) % n;
+        ok = !taken(slot);
+        for (int r : reserved) ok = ok && r != slot;
+      }
+      if (!ok) continue;
+      const float centre = w.slotAngle(static_cast<uint32_t>(i)) + 0.5f * static_cast<float>(width - 1) * step;
+      for (const LaneDef& lane : w.planet->lanes) {
+        const float off = std::fabs(wrapPi(centre - lane.bearing));
+        if (best < 0 || off < bestOff) {
+          best = i;
+          bestOff = off;
+        }
+      }
+    }
+    if (best < 0 || !buy(best, siegeTower)) return false;
+    for (int k = 1; k < width; ++k) planned.push_back((best + k) % n);
+    return true;
+  }
+
+  // Leftover stardust goes into the standing Siege Cannon's payload path
+  // (damage), then its breech path, while planets live.
+  void upgradeSiege() {
+    World& w = world();
+    if (!siegeBot() || siegeTower < 0 || w.enemyPlanetCount == 0) return;
+    const BuildingDef& def = db.buildings[static_cast<size_t>(siegeTower)];
+    for (uint32_t i = 0; i < w.slotCount(); ++i) {
+      if (w.slots[i].type != siegeTower) continue;
+      uint8_t tiers[kUpgradePaths] = {w.slots[i].tiers[0], w.slots[i].tiers[1]};
+      for (int guard = 0; guard < 2 * kMaxUpgradeTiers; ++guard) {
+        int path = -1;
+        float cost = 0.0f;
+        for (int p = 0; p < kUpgradePaths && path < 0; ++p) {
+          const UpgradePreview pv = upgradePreview(db.rules, def, tiers, p, budget);
+          if (pv.reason == RejectReason::None) {
+            path = p;
+            cost = pv.cost;
+          }
+        }
+        if (path < 0) return;
+        budget -= cost;
+        ++tiers[path];
+        sim.push(cmd::upgradeBuilding(sim.tick(), static_cast<int32_t>(i), path));
+      }
+      return;
+    }
+  }
+
+  // Rotation that puts the Siege Cannon on the nearest living planet while no
+  // enemy is near the planet; false otherwise (the bot's own aim applies).
+  bool siegeRotation(float& out) {
+    if (!siegeBot() || siegeTower < 0) return false;
+    World& w = world();
+    SiegeHint hint;
+    if (!siegeHint(w, hint)) return false;
+    const float horizon = w.planet->radius + 330.0f;
+    const EnemyPool& e = w.enemies;
+    for (uint32_t i = 0; i < e.count; ++i) {
+      if ((e.flags[i] & kEnemyDead) != 0) continue;
+      if (e.posX[i] * e.posX[i] + e.posY[i] * e.posY[i] < horizon * horizon) return false;
+    }
+    if (w.falling.count > 0) return false;
+    out = wrapTau(w.planetRotation + hint.turn);
+    return true;
   }
 
   // --- the M1 strategies' intermission plans -------------------------------
@@ -341,6 +455,7 @@ struct Bot {
       if (slot < 0 || !buy(slot, panel)) break;
       ++lit;
     }
+    if (wantsSiege() && !buySiege(reserved)) return;  // M4.4: bank for the Siege Cannon
     if (strategy == Strategy::Upgrader) {
       buyUpgrades();
       return;
@@ -349,6 +464,7 @@ struct Bot {
       const bool a = towersOn(laneA) <= towersOn(laneB);
       if (!buyTower(a ? laneA : laneB) && !buyTower(a ? laneB : laneA)) break;
     }
+    upgradeSiege();  // M4.4
   }
 
   // M2.2: spends the budget on the cheapest next tier of a standing tower
@@ -653,6 +769,7 @@ struct Bot {
     }
     tendPanels(0.0f, kWantPanels[k], !(bank && dim));
     if (hold) return;
+    if (wantsSiege() && !buySiege(reservedSlots)) return;  // M4.4: bank for the Siege Cannon
     for (int guard = 0; guard < 8; ++guard) {
       size_t least = 0;
       for (size_t l = 1; l < laneSlots.size(); ++l) {
@@ -662,6 +779,7 @@ struct Bot {
       for (size_t l = 0; !bought && l < laneSlots.size(); ++l) bought = buyTower(laneSlots[l], aimsOf(l));
       if (!bought) break;
     }
+    upgradeSiege();  // M4.4
   }
 
   // --- M2.7 bank-and-drill: drills and coolers -----------------------------
@@ -979,7 +1097,7 @@ struct Bot {
       const BuildingSlot& b = w.slots[i];
       if (b.type < 0) continue;
       const BuildingDef& def = db.buildings[static_cast<size_t>(b.type)];
-      if (def.kind == BuildingKind::Tower) {
+      if (def.kind == BuildingKind::Tower && !def.siege) {  // M4.4: siege towers ignore enemies
         guns.push_back({w.slotAngle(i), b.aimOffset, def.arc, def.range});
         if (def.range > maxRange) maxRange = def.range;
       } else if (b.type == panel) {
@@ -1036,6 +1154,7 @@ struct Bot {
   // Planet rotation the bot wants right now; false = hands off.
   bool wantedRotation(float& out) {
     World& w = world();
+    if (siegeRotation(out)) return true;  // M4.4: nothing close: aim the Siege Cannon
     if (strategy == Strategy::Chaser) {
       // Its panels sit around local 0: keep them under the sun (a little ahead of it).
       out = wrapTau(w.sunBearing + 8.0f * kDeg);
@@ -1240,6 +1359,8 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
   r.drills = static_cast<uint32_t>(bot.count(BuildingKind::Drill));
   r.coolers = static_cast<uint32_t>(bot.count(BuildingKind::Cooler));
   r.focusPoints = static_cast<uint32_t>(w.focus.size());  // M2.11
+  for (uint32_t i = 0; i < w.enemyPlanetCount; ++i) r.planetsDestroyed += w.enemyPlanets[i].alive ? 0u : 1u;  // M4.4
+  r.waveLoop = w.waveLoop;
   r.hash = sim.hash();
   return r;
 }

@@ -4,6 +4,7 @@
   "hp": 400,
   "shield": 0,
   "dim": 0.85,
+  "reward": 150,
   "radius": 170,
   "spawnTable": [
     { "enemy": "drifter_green", "weight": 45 },

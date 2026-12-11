@@ -4,6 +4,7 @@
 
 #include "sim/mathx.h"
 #include "sim/sim.h"
+#include "systems/endless.h"
 #include "systems/enemies.h"
 #include "systems/falling.h"
 #include "systems/sectors.h"
@@ -44,10 +45,11 @@ void spawners(World& world, float dt) {
     const SpawnDef& spawn = spawns[s];
     uint16_t& done = world.spawned[s];
     if (!laneOpen(world, spawn.lane)) {  // M4.2: a destroyed planet's lane sends nothing more
-      done = static_cast<uint16_t>(spawn.count);
+      done = static_cast<uint16_t>(spawnCountNow(world, spawn.count));
       continue;
     }
-    while (done < spawn.count && world.waveTime >= spawnTime(*wave, spawn.count, done)) {
+    const int count = spawnCountNow(world, spawn.count);  // M4.4: scaled per loop
+    while (done < count && world.waveTime >= spawnTime(*wave, count, done)) {
       spawnEnemy(world, spawn.enemy, spawn.lane);  // a full pool drops the unit (overflowCount)
       ++done;
     }
@@ -82,7 +84,7 @@ void waveFlow(World& world, float /*dt*/) {
   if (wave == nullptr || world.enemies.count > 0 || world.falling.count > 0) return;
   const SpawnSpan spawns = world.waveSpawns(world.waveIndex);  // M4.3
   for (size_t s = 0; s < spawns.size(); ++s) {
-    if (world.spawned[s] < spawns[s].count) return;
+    if (world.spawned[s] < spawnCountNow(world, spawns[s].count)) return;  // M4.4: scaled per loop
   }
   for (size_t v = 0; v < wave->volleys.size(); ++v) {  // M2.10
     if (world.volleysSpawned[v] < wave->volleys[v].count) return;
@@ -91,6 +93,7 @@ void waveFlow(World& world, float /*dt*/) {
   world.emit(EventType::WaveCleared, static_cast<int32_t>(world.waveIndex), wave->wave);
   world.projectiles.clear();
   ++world.waveIndex;
+  if (world.waveIndex >= world.waveSet->waves.size() && wavesLoop(world)) nextLoop(world);  // M4.4
   if (world.waveIndex >= world.waveSet->waves.size()) {
     world.phase = Phase::Won;
     world.emit(EventType::Victory, static_cast<int32_t>(world.waveIndex));
@@ -101,7 +104,8 @@ void waveFlow(World& world, float /*dt*/) {
   }
 }
 
-WaveForecast forecastWave(const World& world, size_t index, bool exact, bool icons, bool ghosts) {
+WaveForecast forecastWave(const World& world, size_t index, bool exact, bool icons, bool ghosts,
+                          uint32_t loopsAhead) {
   WaveForecast f;
   if (world.content == nullptr || world.waveSet == nullptr || world.planet == nullptr ||
       index >= world.waveSet->waves.size()) {
@@ -110,9 +114,12 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
   const WaveDef& wave = world.waveSet->waves[index];
   const float radius = world.planet->radius;
   f.wave = wave.wave;
+  f.loop = static_cast<int>(world.waveLoop + loopsAhead);  // M4.4
   f.lightMult = wave.lightMult;
   f.exact = exact;
   if (!icons && !exact) return f;
+  // M4.4: scouting counts waves on from the current loop (see nextLoop).
+  const size_t scoutWave = index + static_cast<size_t>(loopsAhead) * world.waveSet->waves.size();
   for (const SpawnDef& spawn : world.waveSpawns(index)) {
     if (!laneOpen(world, spawn.lane)) continue;  // M4.2: its planet is destroyed
     const EnemyDef& def = world.content->enemies[static_cast<size_t>(spawn.enemy)];
@@ -121,7 +128,8 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
     e.source = lanePlanet(world, spawn.lane);  // M4.3
     e.laneBearing = world.planet->lanes[static_cast<size_t>(spawn.lane)].bearing;
     e.enemy = spawn.enemy;
-    e.count = exact || planetScouted(world, e.source, index) ? spawn.count : -1;
+    const int units = loopSpawnCount(world.content->rules, spawn.count, world.waveLoop + loopsAhead);  // M4.4
+    e.count = exact || planetScouted(world, e.source, scoutWave) ? units : -1;
     e.shadowCaster = def.shadowCaster;
     e.drops = def.hasBomber ? def.bomber.bomb : kNoIndex;  // M2.10
     f.entries.push_back(e);
@@ -130,11 +138,11 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
     // Ghost arc per unit: the sun where its path puts it when the unit
     // reaches its hover point, and the shadow it would park there.
     const float half = 0.5f * world.sun->beamWidth < radius ? 0.5f * world.sun->beamWidth : radius;
-    for (int unit = 0; unit < spawn.count; ++unit) {
+    for (int unit = 0; unit < units; ++unit) {
       const float travel = def.speed > 0.0f
                                ? (def.hover.spawnRadius - def.hover.hoverRadius) / def.speed
                                : 0.0f;
-      const float arrival = spawnTime(wave, spawn.count, unit) + travel;
+      const float arrival = spawnTime(wave, units, unit) + travel;
       float sigma = world.sunBearing;
       if (world.sunPath != nullptr) sigma = world.sunPath->advance(*world.sun, sigma, arrival);
       const float o = eclipserOffsetAt(world, def.size, sigma);
@@ -154,11 +162,15 @@ std::vector<WaveForecast> forecast(const World& world, int count) {
   }
   const std::vector<WaveDef>& waves = world.waveSet->waves;
   const size_t first = world.waveIndex + (world.phase == Phase::Wave ? 1u : 0u);
-  if (first >= waves.size() || world.phase == Phase::Won || world.phase == Phase::Lost) return out;
-  const ForecastDef& view = waves[first].forecast;
-  for (size_t k = 0; k < static_cast<size_t>(count) && first + k < waves.size(); ++k) {
+  // M4.4: looping runs read on into the next loop, with its scaled counts.
+  const bool loops = wavesLoop(world) && !waves.empty();
+  if ((first >= waves.size() && !loops) || world.phase == Phase::Won || world.phase == Phase::Lost) return out;
+  const ForecastDef& view = waves[first % waves.size()].forecast;
+  for (size_t k = 0; k < static_cast<size_t>(count) && (loops || first + k < waves.size()); ++k) {
     const bool exact = static_cast<int>(k) < view.exactAhead;
-    out.push_back(forecastWave(world, first + k, exact, static_cast<int>(k) < view.iconsAhead, true));
+    const uint32_t ahead = static_cast<uint32_t>((first + k) / waves.size());
+    out.push_back(forecastWave(world, (first + k) % waves.size(), exact, static_cast<int>(k) < view.iconsAhead,
+                               true, ahead));
   }
   return out;
 }

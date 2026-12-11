@@ -43,6 +43,7 @@ struct ForecastEntry {
 
 struct WaveForecast {
   int wave = 0;  // 1-based wave number
+  int loop = 0;  // M4.4: wave-set loop it belongs to (0 = first pass; counts are scaled for it)
   float lightMult = 1.0f;
   bool exact = false;                  // counts and ghost arcs are given
   std::vector<ForecastEntry> entries;  // empty beyond the icon range: light level only
@@ -55,7 +56,10 @@ struct WaveForecast {
 // The forecast of wave `index` (0-based): its spawns (from World::rolledSpawns)
 // on open lanes and its volleys when `icons`; counts when `exact` or, per entry,
 // when its planet is scouted through that wave (M4.3); ghost arcs when `ghosts`.
-WaveForecast forecastWave(const World& world, size_t index, bool exact, bool icons, bool ghosts);
+// M4.4: `loopsAhead` = how many wave-set loops past the current one it lies;
+// counts are scaled for that loop (systems/endless.h).
+WaveForecast forecastWave(const World& world, size_t index, bool exact, bool icons, bool ghosts,
+                          uint32_t loopsAhead = 0);
 
 // Up to `count` upcoming waves: from the next wave in an intermission, from
 // the one after the current wave during a wave. Reads the same WaveDef data as

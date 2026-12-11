@@ -108,6 +108,11 @@ void initWorld(World& world, const SimConfig& config) {
   world.channel = 0.0f;
   world.rng.seed(config.seed);
   initSector(world);  // M4.2: after the RNG is seeded (layout jitter draws from it)
+  for (SiegeShell& shell : world.siegeShells) shell = SiegeShell();  // M4.4
+  world.siegeShellsFired = 0;
+  world.waveLoop = 0;
+  world.endless = false;
+  world.enemyToughness = 1.0f;
   world.commandsApplied = 0;
   world.commandDigest = 0;
   // Re-reserve only when the capacity changes, so a restart does not allocate.
@@ -228,6 +233,24 @@ uint64_t hashWorld(const World& world) {
       h.add(sp.enemy);
       h.add(sp.count);
     }
+  }
+  // M4.4: hashed only once a shell has flown or the waves have looped, so
+  // older runs keep their hashes.
+  if (world.siegeShellsFired > 0) {
+    h.add(world.siegeShellsFired);
+    for (const SiegeShell& shell : world.siegeShells) {
+      if (!shell.active) continue;
+      h.add(shell.x);
+      h.add(shell.y);
+      h.add(shell.vx);
+      h.add(shell.vy);
+      h.add(shell.damage);
+      h.add(shell.planet);
+    }
+  }
+  if (world.waveLoop > 0 || world.endless) {
+    h.add(world.waveLoop);
+    h.add(world.endless);
   }
   return h.state;
 }

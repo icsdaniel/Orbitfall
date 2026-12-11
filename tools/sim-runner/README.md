@@ -52,7 +52,7 @@ The run is deterministic: the same content, seeds and bots give the same CSV byt
 
 ## CSV columns
 
-`wave_set, planet, seed, bot, family, outcome (won/lost/unfinished), waves_survived, waves_total, hp_left, hp_max, stardust_earned, stardust_from_panels, stardust_spent, stardust_left, run_seconds (sim time in waves), ticks, kills, leaks, leak_damage, towers, panels, upgrades (tiers bought), drills, coolers (standing at the end, M2.7), overheats (drill shutdowns over the run), rejected (commands the sim refused), hash`, then `leaks_<enemy id>` per enemy definition and `wave<n>_hp_lost` per wave (empty when the run never reached that wave).
+`wave_set, planet, seed, bot, family, outcome (won/lost/unfinished), waves_survived, waves_total, hp_left, hp_max, stardust_earned, stardust_from_panels, stardust_spent, stardust_left, run_seconds (sim time in waves), ticks, kills, leaks, leak_damage, towers, panels, upgrades (tiers bought), drills, coolers (standing at the end, M2.7), overheats (drill shutdowns over the run), rejected (commands the sim refused), planets_destroyed (M4.4: enemy planets destroyed), wave_loop (M4.4: times the wave set looped; a sector run loops until its planets die, endless after victory), hash`, then `leaks_<enemy id>` per enemy definition and `wave<n>_hp_lost` per wave (empty when the run never reached that wave).
 
 ## Threat coverage (PLAN §5.1b)
 

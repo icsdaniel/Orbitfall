@@ -102,6 +102,9 @@ var _falling_defs: Array[Dictionary] = []  # M2.10
 var _sources: Dictionary[int, Dictionary] = {}  # M4.3: enemy planet index -> {name, color}
 var _cards: int = 0
 var _entries: int = 0
+## M4.4: widest the strip may grow (px); later cards that would not fit are left
+## out (the first always shows), so the strip never covers the stats bar.
+var max_width: float = INF
 
 
 func _init() -> void:
@@ -169,7 +172,14 @@ func show_forecast(forecast: Array[Dictionary], in_wave: bool = false) -> void:
 	_entries = 0
 	visible = not forecast.is_empty()
 	for i: int in forecast.size():
-		_row.add_child(_make_card(forecast[i], i == 0, in_wave))
+		var card: Control = _make_card(forecast[i], i == 0, in_wave)
+		_row.add_child(card)
+		if i > 0 and get_combined_minimum_size().x > max_width:
+			for node: Node in card.find_children("*", "Control", true, false):
+				_entries -= 1 if node is EntryIcon else 0
+			_row.remove_child(card)
+			card.queue_free()
+			break
 		_cards += 1
 
 
