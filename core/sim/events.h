@@ -40,6 +40,7 @@ enum class EventType : uint8_t {
   WeakPointHit,     // M2.4: a = enemy type, b = building index of the shot, x/y, value = damage
   EnemyPlanetDestroyed,  // M4.2: a = enemy planet index (World::enemyPlanets), b = its def, x/y = where
   EnemyPlanetScouted,    // M4.3: a = enemy planet index, b = last 0-based wave whose counts show
+  ChildrenLaunched,      // M4.5: a = Carrier's enemy type, b = 1 when released on its death, x/y, value = children spawned
   Count
 };
 

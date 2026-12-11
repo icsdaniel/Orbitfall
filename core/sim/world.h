@@ -141,6 +141,10 @@ struct EnemyPlanetState {
   float shield = 0.0f;
   bool alive = false;
   int16_t scoutedThrough = -1;  // M4.3: 0-based index of the last wave whose counts scouting shows
+  // M4.5 gimmicks: seconds since it last took damage (Garden regrow), and the
+  // count multiplier on its budget entries, fixed when a wave starts (Hive).
+  float calm = 0.0f;
+  float spawnMult = 1.0f;
 };
 
 // M4.3: a wave's spawn entries as the run plays them (World::rolledSpawns).

@@ -81,7 +81,7 @@ TEST_SUITE("content") {
 
 TEST_CASE("M4.2 enemy planets: forge and hive") {
   const ContentDB db = shipped();
-  CHECK(db.enemyPlanets.size() == 2);
+  CHECK(db.enemyPlanets.size() == 4);  // M4.5: + veil, garden
   const EnemyPlanetDef& forge = ep(db, "forge");
   CHECK(forge.name == "Forge");
   CHECK(forge.hp == doctest::Approx(300));
@@ -117,7 +117,7 @@ TEST_CASE("M4.2 m4_sector: two enemy planets on the medium planet's two lanes") 
   CHECK(db.rules.beamDimFloor == doctest::Approx(0.2));  // default (rules.json does not set it)
   // Every enemy it sends is an existing one; the older sets have no sector.
   for (const WaveSetDef& other : db.waveSets)
-    if (other.id != "m4_sector") CHECK_MESSAGE(other.sector.empty(), other.id);
+    if (other.id != "m4_sector" && other.id != "m4_sector4") CHECK_MESSAGE(other.sector.empty(), other.id);
 }
 
 TEST_CASE("M4.2 loader rejects broken enemy planets and sectors") {

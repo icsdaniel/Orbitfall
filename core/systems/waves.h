@@ -39,6 +39,11 @@ struct ForecastEntry {
   int falling = kNoIndex;
   float spread = 0.0f;  // rad, +- around laneBearing
   int drops = kNoIndex;
+  // M4.5: a veiled planet's lane before it is scouted: one entry per wave for
+  // the whole lane, enemy kNoIndex, count -1 (the client shows "?" and no
+  // bearing). `boss` marks an entry whose enemy is a boss.
+  bool hidden = false;
+  bool boss = false;
 };
 
 struct WaveForecast {
@@ -69,6 +74,12 @@ std::vector<WaveForecast> forecast(const World& world, int count);
 
 // M2.10: one forecast entry per volley of `wave` (count -1 unless `exact`).
 void appendVolleyEntries(const WaveDef& wave, bool exact, std::vector<ForecastEntry>& out);
+
+// M4.5: units spawn entry `spawn` of a wave sends `loopsAhead` loops past the
+// current one: the M4.4 loop scaling, then (budget entries only) its planet's
+// Hive spawn multiplier: the one fixed at wave start when `live` (the wave in
+// flight), else the one its HP gives now (what the next wave start will fix).
+int entryCount(const World& world, const SpawnDef& spawn, uint32_t loopsAhead, bool live);
 
 // --- M4.3 weighted spawn tables ---
 

@@ -367,11 +367,32 @@ struct EnemyDef {
   int splitInto = kNoIndex;
   int splitCount = 0;
   float splitSpread = 0.0f;
+  // --- M4.5 Carrier and bosses ---
+  // Launches (Carrier): while alive it launches launchCount units of
+  // launchInto every launchEvery seconds (the first after launchEvery), up to
+  // launchTotal over its life; killed by damage it releases every child it
+  // has not launched yet (landing releases none). Sets kTraitCarrier. JSON:
+  // "launches": {"enemy": id, "count": n, "every": s, "total": n}.
+  int launchInto = kNoIndex;
+  int launchCount = 0;
+  float launchEvery = 0.0f;
+  int launchTotal = 0;
+  // Boss (PLAN §5.5 star): one big unit per enemy planet, sent by a wave's
+  // {"lane", "boss": true} entry. JSON: "boss": {"name": "Hive Queen"}; it
+  // always has an HP bar. Its behaviour comes from the ordinary blocks
+  // (launches, shield, regrow...).
+  bool boss = false;
+  std::string name;  // display name (bosses); empty = the id
 
   // BRIEF §6 landing damage.
   float land_damage(int remainingLayers) const {
     return flatLandDamage ? landDamage : landDamagePerLayer * static_cast<float>(remainingLayers);
   }
+};
+
+struct CurvePoint {
+  float x = 0.0f;
+  float y = 0.0f;
 };
 
 struct SpawnDef {
@@ -426,6 +447,24 @@ struct EnemyPlanetDef {
     float weight = 0.0f;   // > 0
   };
   std::vector<SpawnWeight> spawnTable;
+  // --- M4.5 planet gimmicks (each optional, selected by its JSON block) ---
+  int boss = kNoIndex;  // enemy index of its boss ("boss": id), sent by {"lane", "boss": true} wave entries
+  // Hive "spawnCurve": [[hpFraction, countMult], ...] (x ascending in 0..1,
+  // clamped at the ends): the counts of its budget entries in a wave are
+  // multiplied by the curve at its HP fraction when the wave starts.
+  std::vector<CurvePoint> spawnCurve;
+  // Forge "shell": {"aboveHp": f, "damageMult": m}: while its HP fraction is
+  // above f every hit (shield and HP) is multiplied by m.
+  float shellAbove = 1.0f;
+  float shellMult = 1.0f;
+  // Veil "veiled": true: the forecast hides its lane (no bearing, no icons)
+  // for every wave it is not scouted through.
+  bool veiled = false;
+  // Garden "regrow": {"hpPerSecond": r, "pauseSeconds": s}: while a wave runs
+  // it regains r HP per second (never above hp) once s seconds have passed
+  // since it last took damage.
+  float regrowPerSec = 0.0f;
+  float regrowPause = 0.0f;
   VisualDef visual;
 };
 
@@ -447,6 +486,18 @@ struct WaveSetDef {  // one file under content/waves/
   float startStardust = -1.0f;    // M2.10: < 0 = the planet's startStardust (demo sets may start richer)
   std::vector<WaveDef> waves;
   std::vector<SectorPlanetDef> sector;  // M4.2: empty = no enemy planets (every lane always sends)
+  // M4.5 "extraLanes": lanes this wave set adds to whichever home planet plays
+  // it (after the planet's own), so a four-planet sector runs on a two-lane
+  // planet without changing the planet or any other wave set. hosts[p] is
+  // planet p with them appended (built by the loader; empty without extras);
+  // World::planet points there.
+  std::vector<LaneDef> extraLanes;
+  std::vector<PlanetDef> hosts;
+  const PlanetDef* host(const std::vector<PlanetDef>& planets, int p) const {
+    if (p < 0) return nullptr;
+    if (!hosts.empty()) return static_cast<size_t>(p) < hosts.size() ? &hosts[static_cast<size_t>(p)] : nullptr;
+    return static_cast<size_t>(p) < planets.size() ? &planets[static_cast<size_t>(p)] : nullptr;
+  }
 };
 
 // M2.7 instability (rules.json "instability", optional; without it drills
@@ -457,10 +508,6 @@ struct WaveSetDef {  // one file under content/waves/
 // per second; at heat 1 it overheats and stops for overheatSeconds (heat back
 // to 0 when it restarts). At or below the threshold heat falls at decayPerSec.
 // Nothing is ever damaged.
-struct CurvePoint {
-  float x = 0.0f;
-  float y = 0.0f;
-};
 struct InstabilityDef {
   std::vector<CurvePoint> curve;  // x ascending; linear between points, extended past the last
   float threshold = 1.0f;

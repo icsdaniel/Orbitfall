@@ -304,11 +304,13 @@ struct PendingEnemy {
   std::string popsInto;
   std::string bomb;  // M2.10: the falling object a Bomber drops
   std::string splitInto;  // M2.5: the enemy a Splitter splits into
+  std::string launchInto;  // M4.5: the enemy a Carrier launches
   bool weakWindowSet = false;  // M2.4: else rules.weakWindowDeg applies
 };
 struct PendingSpawn {
   std::string lane, enemy;
   bool fromPlanet = false;  // M4.3: a budget filled from the lane's enemy planet table
+  bool boss = false;        // M4.5: the boss of the lane's enemy planet
 };
 struct PendingSector {  // M4.2
   std::string planet, lane;
@@ -331,6 +333,7 @@ struct Loader {
   std::vector<std::vector<std::string>> pendingFavors;  // M4.2: per enemy planet
   std::vector<std::vector<std::pair<std::string, float>>> pendingTables;  // M4.3: per enemy planet
   std::vector<std::string> enemyPlanetWhere;            // M4.2
+  std::vector<std::string> pendingPlanetBoss;           // M4.5: per enemy planet, its boss id
   std::vector<PendingWaveSet> pendingWaveSets;
   std::vector<std::string> buildingWhere;
 
@@ -918,6 +921,32 @@ struct Loader {
     }
     if (e.splitCount > 0) e.traits |= kTraitSplitter;
     else if (e.traits & kTraitSplitter) o.field_error("traits", "'splitter' needs a 'split' block");
+    // --- M4.5: Carrier launches and the boss section ---
+    if (o.has("launches")) {
+      const Obj lo = o.object("launches");
+      if (lo.valid()) {
+        lo.str("enemy", pe.launchInto);
+        lo.integer("count", e.launchCount, Range{1.0, false, 16.0});
+        lo.num("every", e.launchEvery, kPositive);
+        lo.integer("total", e.launchTotal, Range{1.0, false, 63.0});
+        if (e.launchCount > e.launchTotal) lo.field_error("count", "must not exceed 'total'");
+      }
+      if (e.behavior != EnemyBehavior::Lane) o.field_error("launches", "only for lane enemies");
+    }
+    if (e.launchTotal > 0) e.traits |= kTraitCarrier;
+    else if (e.traits & kTraitCarrier) o.field_error("traits", "'carrier' needs a 'launches' block");
+    if (o.has("name")) o.str("name", e.name);
+    if (o.has("boss")) {
+      const Obj bo = o.object("boss");
+      if (bo.valid()) {
+        e.boss = true;
+        if (bo.has("name")) bo.str("name", e.name);
+      }
+      if (e.shape != Shape::Star) o.field_error("shape", "a boss is a star (PLAN 5.5: shape = movement class)");
+      e.hpBar = true;  // bosses always show their HP bar
+    } else if (e.shape == Shape::Star) {
+      o.field_error("shape", "'star' is the boss shape (add a 'boss' block)");
+    }
     pe.where = o.where();
     if (o.has("popsInto")) o.str("popsInto", pe.popsInto);
     pendingEnemies.push_back(std::move(pe));
@@ -975,7 +1004,43 @@ struct Loader {
         }
       }
     }
+    // --- M4.5 gimmicks (all optional) ---
+    std::string boss;
+    if (o.has("boss")) o.str("boss", boss);
+    if (o.has("spawnCurve")) {
+      if (const Value* c = o.array("spawnCurve")) {
+        if (c->array.empty()) o.field_error("spawnCurve", "must not be empty");
+        double prevX = -1.0;
+        for (const Value& pt : c->array) {
+          if (!pt.is_array() || pt.array.size() != 2 || !pt.array[0].is_number() || !pt.array[1].is_number()) {
+            o.field_error("spawnCurve", "each point must be [hpFraction, countMult]");
+            continue;
+          }
+          const double x = pt.array[0].number, y = pt.array[1].number;
+          if (!o.check_range("spawnCurve", x, kUnit) || !o.check_range("spawnCurve", y, Range{0.0, true, 10.0})) continue;
+          if (x <= prevX) o.field_error("spawnCurve", "points must be in strictly ascending hpFraction order");
+          prevX = x;
+          p.spawnCurve.push_back({static_cast<float>(x), static_cast<float>(y)});
+        }
+      }
+    }
+    if (o.has("shell")) {
+      const Obj so = o.object("shell");
+      if (so.valid()) {
+        so.num("aboveHp", p.shellAbove, kUnit);
+        so.num("damageMult", p.shellMult, Range{0.0, true, 1.0});
+      }
+    }
+    if (o.has("veiled")) o.boolean("veiled", p.veiled);
+    if (o.has("regrow")) {
+      const Obj ro = o.object("regrow");
+      if (ro.valid()) {
+        ro.num("hpPerSecond", p.regrowPerSec, kPositive);
+        ro.num("pauseSeconds", p.regrowPause, kNonNeg);
+      }
+    }
     read_visual(o, p.visual, true);
+    pendingPlanetBoss.push_back(std::move(boss));
     pendingFavors.push_back(std::move(favors));
     pendingTables.push_back(std::move(table));
     enemyPlanetWhere.push_back(o.where());
@@ -991,6 +1056,18 @@ struct Loader {
     o.str("sun", pw.sun);
     if (o.has("autoStartSeconds")) o.num("autoStartSeconds", ws.autoStartSeconds, kNonNeg);
     if (o.has("startStardust")) o.num("startStardust", ws.startStardust, kNonNeg);  // M2.10
+    // M4.5: optional lanes added to the home planet for this wave set.
+    if (o.has("extraLanes")) {
+      if (const Value* lanes = o.array("extraLanes")) {
+        for (size_t i = 0; i < lanes->array.size(); ++i) {
+          const Obj l = o.element("extraLanes", *lanes, i);
+          if (!l.valid()) continue;
+          LaneDef lane;
+          l.angle("bearingDeg", lane.bearing, kAny);
+          if (l.str("id", lane.id)) ws.extraLanes.push_back(lane);
+        }
+      }
+    }
     // M4.2: optional sector, { "planets": [ { "planet", "lane", "distance", "distanceJitter" } ] }.
     if (o.has("sector")) {
       const Obj sec = o.object("sector");
@@ -1067,9 +1144,15 @@ struct Loader {
             PendingSpawn ps;
             s.str("lane", ps.lane);
             if (s.has("fromPlanet")) s.boolean("fromPlanet", ps.fromPlanet);  // M4.3
-            if (ps.fromPlanet && s.has("enemy")) s.field_error("enemy", "a 'fromPlanet' budget has no 'enemy'");
-            else if (!ps.fromPlanet) s.str("enemy", ps.enemy);
-            s.integer("count", spawn.count, Range{1.0, false, 1000000.0});
+            if (s.has("boss")) s.boolean("boss", ps.boss);  // M4.5
+            if ((ps.fromPlanet || ps.boss) && s.has("enemy"))
+              s.field_error("enemy", "a 'fromPlanet' budget or 'boss' entry has no 'enemy'");
+            else if (ps.fromPlanet && ps.boss)
+              s.field_error("boss", "an entry is either a 'fromPlanet' budget or a 'boss'");
+            else if (!ps.fromPlanet && !ps.boss)
+              s.str("enemy", ps.enemy);
+            if (ps.boss && !s.has("count")) spawn.count = 1;
+            else s.integer("count", spawn.count, Range{1.0, false, 1000000.0});
             wave.spawns.push_back(spawn);
             pending.push_back(std::move(ps));
           }
@@ -1158,6 +1241,14 @@ struct Loader {
       } else if (e.splitCount > 0) {
         err(pe.where, "'split': missing field 'into'");
       }
+      if (!pe.launchInto.empty()) {  // M4.5
+        e.launchInto = db.enemy_index(pe.launchInto);
+        if (e.launchInto == kNoIndex) err(pe.where, "'launches': 'enemy': unknown enemy id '" + pe.launchInto + "'");
+        else if (e.launchInto == static_cast<int>(i) || db.enemies[static_cast<size_t>(e.launchInto)].launchTotal > 0)
+          err(pe.where, "'launches': a child may not launch children itself");
+      } else if (e.launchTotal > 0) {
+        err(pe.where, "'launches': missing field 'enemy'");
+      }
       if (!pe.popsInto.empty()) {
         e.popsInto = db.enemy_index(pe.popsInto);
         if (e.popsInto == kNoIndex)
@@ -1244,6 +1335,13 @@ struct Loader {
                        });
       for (const EnemyPlanetDef::SpawnWeight& row : byWeight)
         if (row.weight >= db.rules.favorShare * total) ep.favors.push_back(row.enemy);
+      if (!pendingPlanetBoss[i].empty()) {  // M4.5
+        ep.boss = db.enemy_index(pendingPlanetBoss[i]);
+        if (ep.boss == kNoIndex)
+          err(enemyPlanetWhere[i], "'boss': unknown enemy id '" + pendingPlanetBoss[i] + "'");
+        else if (!db.enemies[static_cast<size_t>(ep.boss)].boss)
+          err(enemyPlanetWhere[i], "'boss': enemy '" + pendingPlanetBoss[i] + "' has no 'boss' block");
+      }
     }
 
     for (size_t i = 0; i < db.waveSets.size(); ++i) {
@@ -1257,8 +1355,21 @@ struct Loader {
         ws.sun = db.sun_index(pw.sun);
         if (ws.sun == kNoIndex) err(pw.where, "'sun': unknown sun id '" + pw.sun + "'");
       }
-      const PlanetDef* planet =
-          ws.planet == kNoIndex ? nullptr : &db.planets[static_cast<size_t>(ws.planet)];
+      // M4.5: every home planet with the extra lanes appended.
+      if (!ws.extraLanes.empty()) {
+        ws.hosts = db.planets;
+        for (PlanetDef& host : ws.hosts) {
+          for (const LaneDef& lane : ws.extraLanes) {
+            if (host.lane_index(lane.id) != kNoIndex) {
+              if (&host == &ws.hosts[static_cast<size_t>(ws.planet < 0 ? 0 : ws.planet)])
+                err(pw.where, "'extraLanes': planet '" + host.id + "' already has lane '" + lane.id + "'");
+              continue;
+            }
+            host.lanes.push_back(lane);
+          }
+        }
+      }
+      const PlanetDef* planet = ws.host(db.planets, ws.planet);
       // M4.2 sector: known enemy planets on known lanes, one planet per lane,
       // beyond the spawn radius; every spawn lane must belong to a planet.
       std::vector<int> laneOwned(planet != nullptr ? planet->lanes.size() : 0, 0);
@@ -1294,6 +1405,18 @@ struct Loader {
               err(where, "'lane': unknown lane '" + ps.lane + "' on planet '" + planet->id + "'");
             else if (!ws.sector.empty() && !laneOwned[static_cast<size_t>(spawn.lane)])
               err(where, "'lane': lane '" + ps.lane + "' has no enemy planet in the sector");
+          }
+          // M4.5: a boss entry sends the boss of the lane's enemy planet.
+          if (ps.boss && spawn.lane != kNoIndex) {
+            int owner = kNoIndex;
+            for (const SectorPlanetDef& sp : ws.sector)
+              if (sp.lane == spawn.lane) owner = sp.planet;
+            if (owner == kNoIndex)
+              err(where, "'boss': the lane has no enemy planet in the sector");
+            else if (db.enemyPlanets[static_cast<size_t>(owner)].boss == kNoIndex)
+              err(where, "'boss': enemy planet '" + db.enemyPlanets[static_cast<size_t>(owner)].id + "' has no 'boss'");
+            else
+              spawn.enemy = db.enemyPlanets[static_cast<size_t>(owner)].boss;
           }
           // M4.3: a budget is filled from the spawn table of the lane's enemy planet.
           if (ps.fromPlanet && spawn.lane != kNoIndex) {

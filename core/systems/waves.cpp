@@ -29,6 +29,7 @@ bool startWave(World& world) {
   world.waveTime = 0.0f;
   world.intermissionTime = 0.0f;
   world.lightMult = wave->lightMult;
+  freezePlanetSpawnMults(world);  // M4.5 Hive: this wave's counts follow the HP it starts at
   for (uint16_t& n : world.spawned) n = 0;
   for (uint16_t& n : world.volleysSpawned) n = 0;  // M2.10
   world.emit(EventType::WaveStarted, static_cast<int32_t>(world.waveIndex), wave->wave, 0.0f, 0.0f,
@@ -44,11 +45,11 @@ void spawners(World& world, float dt) {
   for (size_t s = 0; s < spawns.size(); ++s) {
     const SpawnDef& spawn = spawns[s];
     uint16_t& done = world.spawned[s];
+    const int count = entryCount(world, spawn, 0, true);  // M4.4 per loop, M4.5 Hive
     if (!laneOpen(world, spawn.lane)) {  // M4.2: a destroyed planet's lane sends nothing more
-      done = static_cast<uint16_t>(spawnCountNow(world, spawn.count));
+      done = static_cast<uint16_t>(count);
       continue;
     }
-    const int count = spawnCountNow(world, spawn.count);  // M4.4: scaled per loop
     while (done < count && world.waveTime >= spawnTime(*wave, count, done)) {
       spawnEnemy(world, spawn.enemy, spawn.lane);  // a full pool drops the unit (overflowCount)
       ++done;
@@ -84,7 +85,7 @@ void waveFlow(World& world, float /*dt*/) {
   if (wave == nullptr || world.enemies.count > 0 || world.falling.count > 0) return;
   const SpawnSpan spawns = world.waveSpawns(world.waveIndex);  // M4.3
   for (size_t s = 0; s < spawns.size(); ++s) {
-    if (world.spawned[s] < spawnCountNow(world, spawns[s].count)) return;  // M4.4: scaled per loop
+    if (world.spawned[s] < entryCount(world, spawns[s], 0, true)) return;  // M4.4 / M4.5 scaled
   }
   for (size_t v = 0; v < wave->volleys.size(); ++v) {  // M2.10
     if (world.volleysSpawned[v] < wave->volleys[v].count) return;
@@ -120,6 +121,8 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
   if (!icons && !exact) return f;
   // M4.4: scouting counts waves on from the current loop (see nextLoop).
   const size_t scoutWave = index + static_cast<size_t>(loopsAhead) * world.waveSet->waves.size();
+  // M4.5: the wave in flight keeps the Hive multiplier fixed at its start.
+  const bool live = loopsAhead == 0 && world.phase == Phase::Wave && index == world.waveIndex;
   for (const SpawnDef& spawn : world.waveSpawns(index)) {
     if (!laneOpen(world, spawn.lane)) continue;  // M4.2: its planet is destroyed
     const EnemyDef& def = world.content->enemies[static_cast<size_t>(spawn.enemy)];
@@ -127,8 +130,19 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
     e.lane = spawn.lane;
     e.source = lanePlanet(world, spawn.lane);  // M4.3
     e.laneBearing = world.planet->lanes[static_cast<size_t>(spawn.lane)].bearing;
+    if (!world.endless && planetVeiled(world, e.source, scoutWave)) {
+      // M4.5 Veil: one "?" entry for the whole lane, nothing about what comes.
+      bool seen = false;
+      for (const ForecastEntry& prev : f.entries) seen = seen || (prev.hidden && prev.lane == e.lane);
+      if (seen) continue;
+      e.hidden = true;
+      e.count = -1;
+      f.entries.push_back(e);
+      continue;
+    }
     e.enemy = spawn.enemy;
-    const int units = loopSpawnCount(world.content->rules, spawn.count, world.waveLoop + loopsAhead);  // M4.4
+    e.boss = def.boss;
+    const int units = entryCount(world, spawn, loopsAhead, live);  // M4.4 loops, M4.5 Hive
     e.count = exact || planetScouted(world, e.source, scoutWave) ? units : -1;
     e.shadowCaster = def.shadowCaster;
     e.drops = def.hasBomber ? def.bomber.bomb : kNoIndex;  // M2.10
@@ -173,6 +187,20 @@ std::vector<WaveForecast> forecast(const World& world, int count) {
                                true, ahead));
   }
   return out;
+}
+
+int entryCount(const World& world, const SpawnDef& spawn, uint32_t loopsAhead, bool live) {
+  if (world.content == nullptr) return spawn.count;
+  const int n = loopSpawnCount(world.content->rules, spawn.count, world.waveLoop + loopsAhead);
+  if (spawn.planet == kNoIndex || n <= 0) return n;  // authored entries (and bosses) are never scaled
+  const int owner = lanePlanet(world, spawn.lane);
+  if (owner == kNoIndex || !world.enemyPlanets[owner].alive) return n;
+  const float mult = live ? world.enemyPlanets[owner].spawnMult : planetSpawnMult(world, owner);
+  if (mult == 1.0f) return n;
+  const float scaled = static_cast<float>(n) * mult + 0.5f;
+  if (!(scaled < 65535.0f)) return 65535;
+  const int m = static_cast<int>(scaled);
+  return m < 1 ? 1 : m;
 }
 
 int rollSpawnTable(const EnemyPlanetDef& def, Rng& rng) {

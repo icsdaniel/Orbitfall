@@ -2,6 +2,7 @@
 
 #include "sim/world.h"
 #include "systems/falling.h"
+#include "systems/sectors.h"
 #include "systems/siege.h"
 #include "systems/systems.h"
 
@@ -34,6 +35,7 @@ Pipeline defaultPipeline() {
   p.add("towerFire", towerFire);
   p.add("beamFire", beamFire);  // M2.6: Sun Lens beams (continuous, no projectile)
   p.add("siege", siege);        // M4.4: Siege Cannons fire at enemy planets; shells fly and hit
+  p.add("enemyPlanets", enemyPlanetGimmicks);  // M4.5: calm timers and Garden regrow
   p.add("projectileMovement", projectileMovement);
   p.add("collisions", collisions);
   // M2.10: falling objects move and are telegraphed, shields recharge and
@@ -46,6 +48,7 @@ Pipeline defaultPipeline() {
   // split before cleanup removes them.
   p.add("regrow", regrow);
   p.add("splits", splits);
+  p.add("carriers", carriers);  // M4.5: Carriers launch children; killed ones release the rest
   p.add("drills", drills);  // M2.7: before income, so overheated drills do not earn
   p.add("income", income);
   p.add("abilities", abilities);  // M2.6: active ability timers (light-charged)

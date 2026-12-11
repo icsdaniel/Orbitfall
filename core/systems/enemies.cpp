@@ -34,6 +34,7 @@ void initEnemy(World& world, uint32_t i, int enemyType, int lane, float x, float
   e.type[i] = static_cast<uint16_t>(enemyType);
   e.spawnType[i] = static_cast<uint16_t>(enemyType);  // M2.5
   e.lane[i] = static_cast<uint16_t>(lane);
+  if (def.launchTotal > 0) e.timer[i] = def.launchEvery;  // M4.5: first launch one period in
   ++world.enemiesSpawned;
 }
 
@@ -292,6 +293,55 @@ void cleanup(World& world, float /*dt*/) {
     } else {
       ++i;
     }
+  }
+}
+
+// --- M4.5 Carriers ---
+
+int launchChildren(World& world, uint32_t i, int n, bool release) {
+  const ContentDB& db = *world.content;
+  EnemyPool& e = world.enemies;
+  const EnemyDef& def = db.enemies[e.type[i]];
+  if (n <= 0 || def.launchInto == kNoIndex) return 0;
+  const float x = e.posX[i], y = e.posY[i];
+  const float len = std::sqrt(x * x + y * y);
+  const float tx = len > 0.0f ? -y / len : 1.0f, ty = len > 0.0f ? x / len : 0.0f;
+  const float spread = def.size;  // children leave from across the hull
+  const uint16_t lane = e.lane[i];
+  int spawned = 0;
+  for (int k = 0; k < n; ++k) {
+    const float u = n > 1 ? 2.0f * static_cast<float>(k) / static_cast<float>(n - 1) - 1.0f : 0.0f;
+    // Note: spawnEnemyAt may not move `e`'s arrays (fixed capacity), so i stays valid.
+    if (spawnEnemyAt(world, def.launchInto, lane, x + tx * u * spread, y + ty * u * spread) != kInvalidIndex)
+      ++spawned;  // a full pool drops the child (overflowCount)
+  }
+  const int launched = childrenLaunched(e.flags[i]) + n;  // dropped children still count as launched
+  e.flags[i] = static_cast<uint16_t>((e.flags[i] & ~kEnemyLaunchedMask) |
+                                     ((launched > 63 ? 63 : launched) << kEnemyLaunchedShift));
+  world.emit(EventType::ChildrenLaunched, e.type[i], release ? 1 : 0, x, y, static_cast<float>(spawned));
+  return spawned;
+}
+
+void carriers(World& world, float dt) {
+  if (!world.running()) return;
+  const ContentDB& db = *world.content;
+  EnemyPool& e = world.enemies;
+  const uint32_t n = e.count;  // children are appended past n and are not visited
+  for (uint32_t i = 0; i < n; ++i) {
+    if (!(e.traits[i] & kTraitCarrier)) continue;
+    const EnemyDef& def = db.enemies[e.type[i]];
+    const int left = childrenLeft(def, e.flags[i]);
+    if (e.flags[i] & kEnemyDead) {
+      if (!(e.flags[i] & kEnemyRelease)) continue;
+      e.flags[i] &= static_cast<uint16_t>(~kEnemyRelease);
+      launchChildren(world, i, left, true);  // killed: everything still aboard comes out
+      continue;
+    }
+    if (left <= 0 || !(def.launchEvery > 0.0f)) continue;
+    e.timer[i] -= dt;
+    if (e.timer[i] > 0.0f) continue;
+    e.timer[i] += def.launchEvery;
+    launchChildren(world, i, def.launchCount < left ? def.launchCount : left, false);
   }
 }
 

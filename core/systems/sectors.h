@@ -59,3 +59,32 @@ bool planetScouted(const World& world, int index, size_t wave);
 bool scoutEnemyPlanet(World& world, int32_t index);
 
 }  // namespace orbitfall
+
+namespace orbitfall {
+
+// --- M4.5 planet gimmicks (EnemyPlanetDef; each selected by its JSON block) ---
+
+// Hive: the count multiplier its spawn curve gives at planet `index`'s HP
+// fraction right now; 1 without a curve, for a dead planet or a bad index.
+float planetSpawnMult(const World& world, int index);
+
+// Fixes every living planet's spawnMult from its HP (startWave calls it), so a
+// wave's counts do not change while it plays.
+void freezePlanetSpawnMults(World& world);
+
+// Forge: true while planet `index`'s shell is up (HP fraction above shellAbove).
+bool planetShelled(const World& world, int index);
+
+// Veil: true when the forecast hides planet `index`'s lane in 0-based wave
+// `wave` (a veiled planet not scouted through that wave).
+bool planetVeiled(const World& world, int index, size_t wave);
+
+// Garden: true when planet `index` is regrowing right now (alive, below full
+// HP, and calm for its pauseSeconds).
+bool planetRegrowing(const World& world, int index);
+
+// System: while a wave runs, every living planet counts its calm time and a
+// Garden regains HP once calm long enough.
+void enemyPlanetGimmicks(World& world, float dt);
+
+}  // namespace orbitfall

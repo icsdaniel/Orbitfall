@@ -21,7 +21,15 @@ enum EnemyFlag : uint16_t {
   // M2.5: killed by damage with a split to do; the splits system spawns the
   // children before cleanup removes it.
   kEnemySplit = 1u << 9,
+  // M4.5: a Carrier killed by damage with children left to release; the
+  // carriers system spawns them before cleanup removes it. A Carrier counts
+  // the children it has launched in bits 3-8 (the Bomber's bomb bits: a
+  // Carrier is a lane enemy).
+  kEnemyRelease = 1u << 10,
+  kEnemyLaunchedShift = 3,
+  kEnemyLaunchedMask = 63u << 3,
 };
+inline int childrenLaunched(uint16_t flags) { return (flags & kEnemyLaunchedMask) >> kEnemyLaunchedShift; }
 
 // Behaviour state of an EnemyBehavior::Eclipser unit (BRIEF §8.2).
 enum class EclipserState : uint16_t { Approach = 0, Hover = 1, Descend = 2 };
@@ -46,6 +54,17 @@ uint32_t spawnEnemy(World& world, int enemyType, int lane);
 // M2.5: same, at world position (x, y), heading for the planet centre (used
 // for Splitter children). Returns kInvalidIndex when the pool is full.
 uint32_t spawnEnemyAt(World& world, int enemyType, int lane, float x, float y);
+
+// M4.5: children a Carrier still holds (launchTotal minus those launched).
+inline int childrenLeft(const EnemyDef& def, uint16_t flags) {
+  const int left = def.launchTotal - childrenLaunched(flags);
+  return left > 0 ? left : 0;
+}
+
+// M4.5 Carrier: spawns `n` units of def.launchInto around enemy `i` (spread
+// sideways to its path) and counts them as launched; emits ChildrenLaunched
+// (value = units spawned, b = 1 for a release on death). Returns how many spawned.
+int launchChildren(World& world, uint32_t i, int n, bool release);
 
 // M2.5 Regrow: the layer above `current` in the popsInto chain that starts at
 // `top` (the type the unit spawned as), or kNoIndex when `current` is `top`

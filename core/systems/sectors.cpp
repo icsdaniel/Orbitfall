@@ -65,6 +65,9 @@ float damageEnemyPlanet(World& world, uint32_t index, float amount) {
   if (index >= world.enemyPlanetCount || !(amount > 0.0f)) return 0.0f;
   EnemyPlanetState& p = world.enemyPlanets[index];
   if (!p.alive) return 0.0f;
+  p.calm = 0.0f;  // M4.5 Garden: any hit pauses the regrow
+  if (planetShelled(world, static_cast<int>(index)))  // M4.5 Forge: the shell takes the edge off every hit
+    amount *= world.content->enemyPlanets[static_cast<size_t>(p.def)].shellMult;
   const float absorbed = amount < p.shield ? amount : p.shield;
   p.shield -= absorbed;
   const float rest = amount - absorbed;
@@ -122,6 +125,66 @@ bool scoutEnemyPlanet(World& world, int32_t index) {
   world.enemyPlanets[index].scoutedThrough = static_cast<int16_t>(through);
   world.emit(EventType::EnemyPlanetScouted, index, through);
   return true;
+}
+
+}  // namespace orbitfall
+
+namespace orbitfall {
+
+float planetSpawnMult(const World& world, int index) {
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return 1.0f;
+  const EnemyPlanetState& p = world.enemyPlanets[index];
+  const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(p.def)];
+  const std::vector<CurvePoint>& c = def.spawnCurve;
+  if (!p.alive || c.empty() || !(def.hp > 0.0f)) return 1.0f;
+  const float f = p.hp / def.hp;
+  if (f <= c.front().x) return c.front().y;
+  for (size_t i = 1; i < c.size(); ++i) {
+    if (f <= c[i].x) {
+      const float span = c[i].x - c[i - 1].x;
+      const float t = span > 0.0f ? (f - c[i - 1].x) / span : 1.0f;
+      return c[i - 1].y + t * (c[i].y - c[i - 1].y);
+    }
+  }
+  return c.back().y;
+}
+
+void freezePlanetSpawnMults(World& world) {
+  for (uint32_t i = 0; i < world.enemyPlanetCount; ++i)
+    world.enemyPlanets[i].spawnMult = planetSpawnMult(world, static_cast<int>(i));
+}
+
+bool planetShelled(const World& world, int index) {
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return false;
+  const EnemyPlanetState& p = world.enemyPlanets[index];
+  const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(p.def)];
+  return p.alive && def.shellMult < 1.0f && p.hp > def.shellAbove * def.hp;
+}
+
+bool planetVeiled(const World& world, int index, size_t wave) {
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return false;
+  const EnemyPlanetState& p = world.enemyPlanets[index];
+  return p.alive && world.content->enemyPlanets[static_cast<size_t>(p.def)].veiled && !planetScouted(world, index, wave);
+}
+
+bool planetRegrowing(const World& world, int index) {
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return false;
+  const EnemyPlanetState& p = world.enemyPlanets[index];
+  const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(p.def)];
+  return p.alive && def.regrowPerSec > 0.0f && p.hp < def.hp && p.calm >= def.regrowPause;
+}
+
+void enemyPlanetGimmicks(World& world, float dt) {
+  if (!world.running() || world.enemyPlanetCount == 0 || !(dt > 0.0f)) return;
+  for (uint32_t i = 0; i < world.enemyPlanetCount; ++i) {
+    EnemyPlanetState& p = world.enemyPlanets[i];
+    if (!p.alive) continue;
+    p.calm += dt;
+    const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(p.def)];
+    if (!planetRegrowing(world, static_cast<int>(i))) continue;
+    p.hp += def.regrowPerSec * dt;
+    if (p.hp > def.hp) p.hp = def.hp;
+  }
 }
 
 }  // namespace orbitfall

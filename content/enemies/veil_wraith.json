@@ -1,0 +1,8 @@
+{
+  "id": "veil_wraith", "behavior": "lane", "layers": 1, "hp": 220,
+  "speed": 16, "size": 32, "landDamage": 30, "bounty": 60,
+  "traits": ["camo"], "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
+  "boss": { "name": "Veil Wraith" },
+  "launches": { "enemy": "phantom", "count": 2, "every": 4, "total": 14 },
+  "shape": "star", "visual": { "color": "enemy_planet.veil" }
+}
