@@ -136,7 +136,7 @@ TEST_CASE("M4.2 enemy planet damage: shield first, then HP, then destroyed once"
   CHECK(damageEnemyPlanet(w, 5, 10.0f) == 0.0f);  // unknown index
   CHECK(damageEnemyPlanet(w, 1, -3.0f) == 0.0f);
   CHECK(countEvents(w, EventType::EnemyPlanetDestroyed) == 1);
-  CHECK(w.phase == Phase::Intermission);  // destroying planets does not win yet (M4.4)
+  CHECK(w.phase == Phase::Intermission);  // one planet of two: not won yet (M4.4)
 }
 
 TEST_CASE("M4.2 debug command damages a planet and replays to the same hash") {

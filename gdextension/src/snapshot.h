@@ -22,6 +22,7 @@
 #include "systems/combat.h"
 #include "systems/falling.h"
 #include "systems/sectors.h"
+#include "systems/siege.h"
 #include "systems/shadows.h"
 
 namespace orbitfall_binding {
@@ -152,6 +153,14 @@ struct Snapshot {
   uint32_t enemyPlanetCount = 0;
   float beamDimming = 1.0f;
   float sectorRadius = 0.0f;
+  // --- M4.4 Siege Cannon and endless ---
+  bool hasSiegeHint = false;
+  orbitfall::SiegeHint siegeHint;
+  float siegeSiteAngle = 0.0f;  // local angle of the siege tower's site
+  float siegePlanetX = 0.0f, siegePlanetY = 0.0f;
+  std::vector<float> siegeShells;  // x, y, vx, vy per shell in flight
+  uint32_t waveLoop = 0;
+  bool endless = false;
 };
 
 namespace detail {
@@ -222,6 +231,23 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   s.enemyPlanetCount = w.enemyPlanetCount;
   for (uint32_t i = 0; i < w.enemyPlanetCount; ++i) s.enemyPlanets[i] = w.enemyPlanets[i];
   s.sectorRadius = orbitfall::sectorRadius(w);
+  // M4.4
+  s.hasSiegeHint = siegeHint(w, s.siegeHint);
+  if (s.hasSiegeHint) {
+    s.siegeSiteAngle = w.siteAngle(static_cast<uint32_t>(s.siegeHint.slot));
+    s.siegePlanetX = w.enemyPlanets[s.siegeHint.planet].x;
+    s.siegePlanetY = w.enemyPlanets[s.siegeHint.planet].y;
+  }
+  s.siegeShells.clear();
+  for (const SiegeShell& shell : w.siegeShells) {
+    if (!shell.active) continue;
+    s.siegeShells.push_back(shell.x);
+    s.siegeShells.push_back(shell.y);
+    s.siegeShells.push_back(shell.vx);
+    s.siegeShells.push_back(shell.vy);
+  }
+  s.waveLoop = w.waveLoop;
+  s.endless = w.endless;
   s.incomePerSecond = w.incomePerSecond;
   // M2.7
   s.drillIncomePerSecond = w.drillIncomePerSecond;

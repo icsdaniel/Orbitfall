@@ -42,6 +42,7 @@ struct ForecastEntry {
 
 struct WaveForecast {
   int wave = 0;  // 1-based wave number
+  int loop = 0;  // M4.4: wave-set loop it belongs to (0 = first pass; counts are scaled for it)
   float lightMult = 1.0f;
   bool exact = false;                  // counts and ghost arcs are given
   std::vector<ForecastEntry> entries;  // empty beyond the icon range: light level only

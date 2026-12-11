@@ -17,6 +17,7 @@
 #include "systems/combat.h"
 #include "systems/focus.h"
 #include "systems/sectors.h"
+#include "systems/endless.h"
 #include "systems/sun.h"
 #include "systems/upgrades.h"
 #include "systems/waves.h"
@@ -228,6 +229,12 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_beam_dimming"), &SimServer::get_beam_dimming);
   ClassDB::bind_method(D_METHOD("debug_damage_enemy_planet", "index", "amount"),
                        &SimServer::debug_damage_enemy_planet);
+  // M4.4 Siege Cannon and endless
+  ClassDB::bind_method(D_METHOD("get_siege_hint"), &SimServer::get_siege_hint);
+  ClassDB::bind_method(D_METHOD("get_siege_shells"), &SimServer::get_siege_shells);
+  ClassDB::bind_method(D_METHOD("continue_endless"), &SimServer::continue_endless);
+  ClassDB::bind_method(D_METHOD("get_wave_loop"), &SimServer::get_wave_loop);
+  ClassDB::bind_method(D_METHOD("is_endless"), &SimServer::is_endless);
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
   ClassDB::bind_method(D_METHOD("get_site_actives"), &SimServer::get_site_actives);
@@ -834,6 +841,7 @@ TypedArray<Dictionary> SimServer::get_building_defs() const {
     d["damage"] = b.hasProjectile ? b.projectile.damage : 0.0f;
     d["splash"] = b.hasProjectile ? b.projectile.splash : 0.0f;
     d["precision"] = b.precision;  // M2.4: what the weak-point aim assist lines up
+    d["siege"] = b.siege;  // M4.4: fires only at enemy planets
     // M2.10: shields (zeros for other buildings). Width is the FULL arc in rad.
     d["shield_width"] = b.shield.width;
     d["shield_height"] = b.shield.height;
@@ -999,6 +1007,41 @@ TypedArray<Dictionary> SimServer::get_enemy_planets() const {
   }
   return out;
 }
+
+// --- M4.4 Siege Cannon and endless ---
+Dictionary SimServer::get_siege_hint() const {
+  Dictionary d;
+  const Snapshot& s = *curr_;
+  d["active"] = s.hasSiegeHint;
+  if (!s.hasSiegeHint) return d;
+  d["site"] = s.siegeHint.slot;
+  d["planet"] = s.siegeHint.planet;
+  d["bearing"] = s.siegeHint.bearing;
+  d["pos"] = Vector2(s.siegePlanetX, s.siegePlanetY);
+  d["distance"] = s.siegeHint.distance;
+  d["window"] = s.siegeHint.arc;
+  d["locked"] = s.siegeHint.locked;
+  // Against the interpolated rotation the client draws with.
+  float turn = s.siegeHint.bearing - (s.siegeSiteAngle + get_planet_rotation());
+  d["turn"] = std::remainder(turn, orbitfall::kTau);
+  return d;
+}
+
+PackedFloat32Array SimServer::get_siege_shells() const {
+  const Snapshot& s = *curr_;
+  const float back = back_seconds();
+  PackedFloat32Array out;
+  out.resize(static_cast<int64_t>(s.siegeShells.size()));
+  for (size_t i = 0; i + 3 < s.siegeShells.size(); i += 4) {
+    out.set(static_cast<int64_t>(i), s.siegeShells[i] - s.siegeShells[i + 2] * back);
+    out.set(static_cast<int64_t>(i + 1), s.siegeShells[i + 1] - s.siegeShells[i + 3] * back);
+    out.set(static_cast<int64_t>(i + 2), s.siegeShells[i + 2]);
+    out.set(static_cast<int64_t>(i + 3), s.siegeShells[i + 3]);
+  }
+  return out;
+}
+
+void SimServer::continue_endless() { queue(orbitfall::cmd::continueEndless(0)); }
 
 void SimServer::debug_damage_enemy_planet(int64_t index, float amount) {
   queue(orbitfall::cmd::debugDamageEnemyPlanet(0, static_cast<int32_t>(index), amount));
@@ -1398,6 +1441,7 @@ namespace {
 Dictionary forecast_to_dict(const orbitfall::WaveForecast& f) {
   Dictionary d;
   d["wave"] = f.wave;
+  d["loop"] = f.loop;  // M4.4
   d["light_mult"] = f.lightMult;
   d["exact"] = f.exact;
   Array entries;
@@ -1441,6 +1485,7 @@ TypedArray<Dictionary> SimServer::get_forecast(int64_t count) {
     const orbitfall::WaveDef& wave = w.waveSet->waves[w.waveIndex];
     orbitfall::WaveForecast now;
     now.wave = wave.wave;
+    now.loop = static_cast<int>(w.waveLoop);  // M4.4
     now.lightMult = wave.lightMult;
     now.exact = true;
     for (const orbitfall::SpawnDef& sp : wave.spawns) {
@@ -1449,7 +1494,7 @@ TypedArray<Dictionary> SimServer::get_forecast(int64_t count) {
       e.lane = sp.lane;
       e.laneBearing = w.planet->lanes[static_cast<size_t>(sp.lane)].bearing;
       e.enemy = sp.enemy;
-      e.count = sp.count;
+      e.count = orbitfall::spawnCountNow(w, sp.count);  // M4.4: scaled in looped waves
       e.shadowCaster = w.content->enemies[static_cast<size_t>(sp.enemy)].shadowCaster;
       const orbitfall::EnemyDef& def = w.content->enemies[static_cast<size_t>(sp.enemy)];
       e.drops = def.hasBomber ? def.bomber.bomb : orbitfall::kNoIndex;  // M2.10

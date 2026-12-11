@@ -32,6 +32,7 @@ var camera: OrbitCamera
 var planet_view: PlanetView
 var entity_view: EntityView
 var weak_assist: WeakPointAssist  # M2.4
+var siege_assist: SiegeAssist  # M4.4
 var sky_threats: SkyThreats  # M2.10
 var input_router: InputRouter
 var bands: BandController
@@ -73,6 +74,11 @@ var _ff_wave: int = 0
 var _ff_seconds: float = 0.0
 var _ff_shadow: bool = false
 var _ff_end: bool = false
+## M4.4 screenshots: --ff-siege stops at the first Siege Cannon shell in flight
+## while the cannon is LOCKED; --ff-endless plays to victory, presses Continue
+## (endless) and stops --ff-seconds (default 6) into the first endless wave.
+var _ff_siege: bool = false
+var _ff_endless: bool = false
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
 var _ff_beam: String = ""
@@ -134,6 +140,7 @@ func _process(delta: float) -> void:
 	planet_view.surface_weight = bands.surface_weight
 	entity_view.view_zoom = zoom
 	weak_assist.view_zoom = zoom
+	siege_assist.view_zoom = zoom  # M4.4
 	sky_threats.view_zoom = zoom  # M2.10
 	sky_threats.surface_weight = bands.surface_weight
 	input_router.planet_centre = world_to_screen(Vector2.ZERO)
@@ -273,6 +280,10 @@ func _build_scene() -> void:
 	weak_assist.name = "WeakPointAssist"
 	weak_assist.sim = sim
 	add_child(weak_assist)
+	siege_assist = SiegeAssist.new()  # M4.4: Siege Cannon aim and shells
+	siege_assist.name = "SiegeAssist"
+	siege_assist.sim = sim
+	add_child(siege_assist)
 	sky_threats = SkyThreats.new()  # M2.10: shields, warnings, flashes over the entities
 	sky_threats.name = "SkyThreats"
 	sky_threats.sim = sim
@@ -321,6 +332,7 @@ func _build_scene() -> void:
 	bands.band_changed.connect(_on_band_changed)
 	hud.debug_toggle_requested.connect(hud.toggle_debug)
 	hud.restart_requested.connect(restart)
+	hud.continue_requested.connect(continue_endless)  # M4.4
 	hud.debug_overlay.wave_set_requested.connect(cycle_wave_set)  # M2.4
 	hud.build_menu.preview_changed.connect(_on_preview_changed)
 	hud.build_menu.build_requested.connect(_on_build_requested)
@@ -373,9 +385,35 @@ func _track_phase() -> void:
 		clear_selection()
 		var wave_count: int = sim.get_wave_count()
 		var survived: int = wave_count if phase == PHASE_WON else int(sim.get_wave_index())
-		hud.show_end(phase == PHASE_WON, run_seed, survived, wave_count)
+		hud.show_end(phase == PHASE_WON, run_seed, survived, wave_count,
+			sim.has_method(&"continue_endless"), _end_detail(phase == PHASE_WON))
 	else:
 		hud.hide_end()
+
+
+## M4.4: the end screen's line: planets destroyed (sector runs), the endless loop
+## reached, or "" for the M1 waves line.
+func _end_detail(won: bool) -> String:
+	if not sim.has_method(&"get_wave_loop"):
+		return ""
+	var loop: int = int(sim.get_wave_loop())
+	if bool(sim.is_endless()):
+		return "Endless: reached loop %d, wave %d" % [loop, int(sim.get_wave_index()) + 1]
+	var planets: Array = sim.get_enemy_planets()
+	if planets.is_empty():
+		return ""
+	var dead: int = 0
+	for p: Dictionary in planets:
+		dead += 0 if bool(p.get("alive", true)) else 1
+	if won:
+		return "All %d enemy planets destroyed" % planets.size()
+	return "Enemy planets destroyed: %d / %d" % [dead, planets.size()]
+
+
+## M4.4: Continue (endless) on the Won screen: a command; the phase change hides the screen.
+func continue_endless() -> void:
+	if sim.has_method(&"continue_endless") and int(sim.get_phase()) == PHASE_WON:
+		sim.continue_endless()
 
 
 func _handle_events() -> void:
@@ -387,6 +425,8 @@ func _handle_events() -> void:
 		elif type == "BuildingUpgraded":  # M2.2
 			planet_view.sync()
 			_refresh_upgrades(true)
+		elif type == "EnemyPlanetDestroyed":  # M4.4: the reward
+			hud.toast("Enemy planet destroyed  +%d stardust" % roundi(float(event.get("value", 0.0))), 2.5)
 		elif type == "WeakPointHit":  # M2.4
 			weak_assist.flash(Vector2(float(event.get("x", 0.0)), float(event.get("y", 0.0))))
 		elif sky_threats.handle_event(event):  # M2.10: impact / absorb flashes
@@ -477,6 +517,8 @@ func _building_extra(slot: int, layer: int, owner: int) -> Dictionary:
 		var mult: float = planet_view.site_modifier(owner, stat)
 		if absf(mult - 1.0) > 0.001:
 			notes.append("%+d%% %s" % [roundi((mult - 1.0) * 100.0), PlanetView.STAT_NAMES[stat]])
+	if bool(planet_view.building_def(planet_view.site_building(owner)).get("siege", false)):  # M4.4
+		notes.append("Fires only at enemy planets (ignores enemies):\nturn the planet to line it up")
 	if kind == "shield":  # M2.10: live energy and the recharge rule
 		notes.append(BuildMenu.shield_note(planet_view.building_def(planet_view.site_building(owner)),
 			_shield_state(owner)))
@@ -790,6 +832,10 @@ func _parse_args() -> void:
 			_ff_shadow = true
 		elif arg == "--ff-end":
 			_ff_end = true
+		elif arg == "--ff-siege":  # M4.4
+			_ff_siege = true
+		elif arg == "--ff-endless":  # M4.4
+			_ff_endless = true
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
@@ -994,11 +1040,18 @@ func _build_above_bot_towers() -> void:
 ## Plays the run with the playtest bot, as fast as the sim steps, up to the moment
 ## the --ff-* arguments ask for. Uses contract calls only.
 func _fast_forward() -> void:
-	if _ff_wave <= 0 and not _ff_shadow and not _ff_end and _ff_beam == "":
+	if _ff_wave <= 0 and not _ff_shadow and not _ff_end and _ff_beam == "" and not _ff_siege and not _ff_endless:
 		return
 	for i: int in 40000:
 		var phase: int = sim.get_phase()
-		if phase >= PHASE_WON:
+		if phase == PHASE_WON and _ff_endless and not bool(sim.is_endless()):
+			sim.continue_endless()  # M4.4
+		elif phase >= PHASE_WON:
+			break
+		if _ff_endless and bool(sim.is_endless()) and phase == PHASE_WAVE \
+				and float(sim.get_debug_stats().get("wave_time", 0.0)) >= maxf(_ff_seconds, 6.0):
+			break
+		if _ff_siege and bool(sim.get_siege_hint().get("locked", false)) and sim.get_siege_shells().size() >= 4:
 			break
 		if _ff_shadow and sim.get_shade_intervals().size() > 0:
 			break
@@ -1012,6 +1065,8 @@ func _fast_forward() -> void:
 				break
 		_autoplay.act()
 		sim.step_ticks(3)
+	if _ff_siege:
+		sim.rotate_input(0.0)  # M4.4: hold the aim for the screenshot
 	sim.drain_events()
 	bands.update()
 

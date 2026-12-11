@@ -20,6 +20,7 @@ enum class CommandType : uint8_t {
   UpgradeBuilding,  // M2.2: slot, id = upgrade path index; buys that path's next tier
   ActivateBuilding, // M2.6: slot; fires the building's active ability (Sun Lens Overcharge)
   DebugDamageEnemyPlanet,  // M4.2 (debug): slot = enemy planet index, value = damage
+  ContinueEndless,  // M4.4: no payload; only in Phase::Won, starts endless (systems/endless.h)
   Count
 };
 
@@ -97,6 +98,7 @@ inline Command debugDamageEnemyPlanet(uint32_t tick, int32_t index, float amount
   c.value = amount;
   return c;
 }
+inline Command continueEndless(uint32_t tick) { return make(tick, CommandType::ContinueEndless); }  // M4.4
 }  // namespace cmd
 
 // Pending commands ordered by tick; commands with equal ticks keep push order.

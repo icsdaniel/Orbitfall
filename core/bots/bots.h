@@ -120,6 +120,10 @@ struct RunResult {
   // or killed layer counts its full layer HP), and focus points standing at the end.
   float hpDestroyed = 0.0f;
   uint32_t focusPoints = 0;
+  // M4.4: enemy planets destroyed, and wave-set loops started (a sector run
+  // loops its waves until its planets are dead).
+  uint32_t planetsDestroyed = 0;
+  uint32_t waveLoop = 0;
   uint64_t hash = 0;
   // M3.1: most entities alive at once over the run (sizes the stress scenarios).
   uint32_t peakEnemies = 0, peakProjectiles = 0, peakFalling = 0;

@@ -142,6 +142,19 @@ struct EnemyPlanetState {
   bool alive = false;
 };
 
+// M4.4: one Siege Cannon shell in flight to an enemy planet (World::siegeShells).
+// Few and slow, so a fixed array, not a pool; it flies straight at the planet's
+// centre and hits on reaching its disc.
+inline constexpr uint32_t kMaxSiegeShells = 32;
+struct SiegeShell {
+  float x = 0.0f, y = 0.0f;    // world position
+  float vx = 0.0f, vy = 0.0f;  // world units per second
+  float damage = 0.0f;
+  int16_t planet = -1;  // index into World::enemyPlanets
+  int16_t site = -1;    // firing site
+  bool active = false;
+};
+
 struct SunPath;
 
 struct World {
@@ -211,6 +224,14 @@ struct World {
   // --- M4.2 sector: enemy planets, in the wave set's sector order (hashed) ---
   EnemyPlanetState enemyPlanets[kMaxEnemyPlanets];
   uint32_t enemyPlanetCount = 0;
+  // --- M4.4 Siege Cannon shells and endless (hashed once used) ---
+  SiegeShell siegeShells[kMaxSiegeShells];
+  uint32_t siegeShellsFired = 0;  // over the run
+  // Times the wave set has looped: after the last wave of a sector run whose
+  // planets still live, or in endless after victory (systems/endless.h).
+  uint32_t waveLoop = 0;
+  bool endless = false;            // the player chose to continue after winning
+  float enemyToughness = 1.0f;     // derived from waveLoop (not hashed): damage taken is divided by it
 
   // --- economy and buildings ---
   float stardust = 0.0f;

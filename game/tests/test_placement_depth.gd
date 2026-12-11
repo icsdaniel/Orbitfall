@@ -55,7 +55,7 @@ func test_mock_has_the_m2_1_contract_block() -> void:
 	assert_int(game.sim.get_slot_buildings().size()).is_equal(N)
 	assert_float(game.sim.get_elevated_range_bonus()).is_equal_approx(0.15, 0.0001)
 	for def: Dictionary in game.sim.get_building_defs():
-		assert_int(int(def["footprint"])).is_equal(1)
+		assert_int(int(def["footprint"])).is_equal(2 if str(def["id"]) == "siege_cannon" else 1)  # M4.4
 		assert_bool(def.has("layer")).is_true()
 		assert_bool(def.has("auras")).is_true()
 

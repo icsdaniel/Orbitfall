@@ -375,6 +375,13 @@ struct Loader {
     if (o.has("aim")) read_aim(o.object("aim"), r.aim);        // M2.11
     if (o.has("focus")) read_focus(o.object("focus"), r.focus);  // M2.11
     if (o.has("beamDimFloor")) o.num("beamDimFloor", r.beamDimFloor, Range{0.0, true, 1.0});  // M4.2
+    if (o.has("endless")) {  // M4.4
+      const Obj en = o.object("endless");
+      if (en.valid()) {
+        en.num("hpMultPerLoop", r.endless.hpMultPerLoop, Range{1.0, false, 10.0});
+        en.num("countMultPerLoop", r.endless.countMultPerLoop, Range{1.0, false, 10.0});
+      }
+    }
   }
 
   // M2.11 "aim": { "offsetsDeg": [-60, -30, 0, 30, 60], "reaimCostFrac",
@@ -595,6 +602,9 @@ struct Loader {
       }
       read_falloff(o, b);
       if (o.has("precision")) o.boolean("precision", b.precision);  // M2.4
+      if (o.has("siege")) o.boolean("siege", b.siege);  // M4.4
+      if (b.siege && (!b.hasProjectile || b.projectile.kind == ProjectileKind::Beam))
+        o.field_error("siege", "a siege tower needs a flying projectile (dot or shell)");
     } else if (kindOk && b.kind == BuildingKind::Panel) {
       o.num("panelRate", b.panelRate, kNonNeg);
     } else if (kindOk && b.kind == BuildingKind::Shield) {  // M2.10
@@ -925,6 +935,7 @@ struct Loader {
     if (o.has("shield")) o.num("shield", p.shield, kNonNeg);
     o.num("dim", p.dim, Range{0.0, true, 1.0});
     o.num("radius", p.radius, kPositive);
+    if (o.has("reward")) o.num("reward", p.reward, kNonNeg);  // M4.4
     std::vector<std::string> favors;
     if (o.has("favors")) {
       if (const Value* list = o.array("favors")) {

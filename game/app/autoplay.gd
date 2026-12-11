@@ -2,7 +2,9 @@ class_name Autoplay
 extends RefCounted
 ## Playtest bot for screenshots and smoke tests (`--play=sensible|towers|lens|focus|none`;
 ## M2.6 `lens` = sensible with the Sun Lens as its second tower; M2.11 `focus` =
-## towers on bent mounts that cross over each lane, Sun Lenses on the second lane).
+## towers on bent mounts that cross over each lane, Sun Lenses on the second lane;
+## M4.4 `siege` = sensible that saves for a Siege Cannon beside lane A and, during
+## waves, turns the planet to keep it on the nearest enemy planet).
 ## It plays through the SimServer contract only, like a player: builds in the
 ## intermissions, then starts the wave. A GDScript cousin of the "sensible" bot in
 ## core/tests/balance_bots.h (without its small turns for light); the balance
@@ -25,6 +27,7 @@ var _cannon: Dictionary = {}
 var _lens: Dictionary = {}
 var _panel: Dictionary = {}
 var _lance: Dictionary = {}  # M2.4: first precision tower, for weak-point waves
+var _siege: Dictionary = {}  # M4.4: the first siege tower (fires only at enemy planets)
 var _weak_enemies: Dictionary[int, bool] = {}
 var _lanes: Array[Array] = []
 var _reserved: Dictionary[int, bool] = {}
@@ -41,6 +44,9 @@ func setup(sim_node: Node, play_mode: String) -> void:
 	for def: Dictionary in sim.get_building_defs():
 		if str(def.get("kind", "")) == "panel":
 			_panel = def
+		elif bool(def.get("siege", false)):  # M4.4: never a lane tower
+			if _siege.is_empty():
+				_siege = def
 		elif bool(def.get("precision", false)):  # M2.4: the Lance is not a lane tower
 			if _lance.is_empty():
 				_lance = def
@@ -86,6 +92,8 @@ func setup(sim_node: Node, play_mode: String) -> void:
 
 ## Call every step: plans once per intermission and starts the wave.
 func act() -> void:
+	if mode == "siege":
+		_steer_siege()
 	if int(sim.get_phase()) != PHASE_INTERMISSION:
 		return
 	var wave: int = sim.get_wave_index()
@@ -98,7 +106,7 @@ func act() -> void:
 	for slot: int in buildings.size():
 		if buildings[slot] >= 0:
 			_taken[slot] = true
-	if mode == "sensible" or mode == "lens":
+	if mode == "sensible" or mode == "lens" or mode == "siege":
 		_plan_sensible(wave, buildings)
 	elif mode == "towers":
 		_plan_towers()
@@ -162,10 +170,52 @@ func _plan_sensible(wave: int, buildings: PackedInt32Array) -> void:
 		if slot < 0 or not _buy(slot, _panel):
 			break
 		lit += 1
+	if mode == "siege" and not _buy_siege(n):
+		return  # M4.4: bank for the Siege Cannon
 	for i: int in 8:
 		var a: bool = _towers_on(_lanes[0]) <= _towers_on(_lanes[1])
 		if not _buy_tower(_lanes[0] if a else _lanes[1]) and not _buy_tower(_lanes[1] if a else _lanes[0]):
 			break
+
+
+## M4.4: true once a Siege Cannon stands (or none exists to buy); otherwise buys
+## it on the free slot pair nearest lane A outside the lane slots, when affordable.
+func _buy_siege(n: int) -> bool:
+	if _siege.is_empty() or sim.get_slot_buildings().has(int(_siege["index"])):
+		return true
+	if float(_siege.get("cost", 0.0)) > _budget or _lanes.is_empty():
+		return false
+	var lane: float = TAU * float(_lanes[0][0]) / float(n)
+	var best: int = -1
+	var best_off: float = INF
+	for slot: int in n:
+		var next: int = posmod(slot + 1, n)
+		if _taken.has(slot) or _reserved.has(slot) or _taken.has(next) or _reserved.has(next):
+			continue
+		var off: float = absf(angle_difference(lane, TAU * (float(slot) + 0.5) / float(n)))
+		if off < best_off:
+			best_off = off
+			best = slot
+	if best < 0 or not _buy(best, _siege):
+		return false
+	_taken[posmod(best + 1, n)] = true
+	return true
+
+
+## M4.4: during a wave, while no enemy is near the planet, turn so the Siege
+## Cannon points at the nearest enemy planet; otherwise back to rotation 0, where
+## the lane towers face their lanes.
+func _steer_siege() -> void:
+	if int(sim.get_phase()) != 1 or not sim.has_method(&"get_siege_hint"):
+		return
+	var hint: Dictionary = sim.get_siege_hint()
+	var turn: float = angle_difference(float(sim.get_planet_rotation()), 0.0)
+	if bool(hint.get("active", false)) and _calm():
+		turn = float(hint.get("turn", 0.0))
+	var input: float = clampf(turn / deg_to_rad(25.0), -1.0, 1.0)
+	if absf(turn) < deg_to_rad(1.0):
+		input = 0.0
+	sim.rotate_input(input)
 
 
 ## M2.4: one Lance beside the lane of the first weak-point enemy forecast for
@@ -204,6 +254,16 @@ func _plan_focus() -> void:
 			_budget -= float(def.get("cost", 0.0))
 			_taken[slot] = true
 			sim.place_building(slot, int(def["index"]), deg_to_rad(FOCUS_AIMS[k]))
+
+
+## No enemy within 330 of the surface (the core bots' rule, bots.cpp siegeRotation).
+func _calm() -> bool:
+	var reach: float = float(sim.get_planet_radius()) + 330.0
+	var buffer: PackedFloat32Array = sim.get_enemy_buffer()
+	for i: int in range(0, buffer.size() - 15, 16):
+		if Vector2(buffer[i + 3], buffer[i + 7]).length() < reach:
+			return false
+	return true
 
 
 func _towers_on(slots: Array) -> int:

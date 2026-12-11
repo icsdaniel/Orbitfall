@@ -3,6 +3,7 @@
 #include "sim/pipeline.h"
 #include "sim/world.h"
 #include "systems/buildings.h"
+#include "systems/endless.h"
 #include "systems/sectors.h"
 #include "systems/towers.h"
 #include "systems/upgrades.h"
@@ -73,6 +74,12 @@ void apply(World& world, const Command& c) {
     case CommandType::DebugDamageEnemyPlanet:  // M4.2
       if (!runOver(world, c) && c.slot >= 0 && isFinite(c.value))
         damageEnemyPlanet(world, static_cast<uint32_t>(c.slot), c.value);
+      break;
+    case CommandType::ContinueEndless:  // M4.4: only from the Won screen
+      if (world.content != nullptr && !continueEndless(world)) {
+        world.emit(EventType::CommandRejected, -1, static_cast<int32_t>(RejectReason::WrongPhase),
+                   static_cast<float>(static_cast<int>(c.type)));
+      }
       break;
     case CommandType::StartWave:
       if (world.content != nullptr && !startWave(world)) {
