@@ -101,10 +101,9 @@ TEST_CASE("M4.6 Shipyard, Comet and Bastion: one gimmick block each, a boss each
   const ContentDB db = shipped();
   const EnemyPlanetDef& yard = planet(db, "shipyard");
   CHECK(yard.bigLaunchEvery == 3);
-  REQUIRE(yard.bigLaunch.size() == 2);
+  REQUIRE(yard.bigLaunch.size() == 1);  // M4.7: the Carrier beside the Dreadnought made wave 3 too heavy
   CHECK(yard.bigLaunch[0].enemy == db.enemy_index("dreadnought"));
   CHECK(yard.bigLaunch[0].count == 1);
-  CHECK(yard.bigLaunch[1].enemy == db.enemy_index("carrier"));
   bool favCarrier = false, favDread = false;
   for (int e : yard.favors) {
     favCarrier = favCarrier || e == db.enemy_index("carrier");
@@ -130,7 +129,7 @@ TEST_CASE("M4.6 Shipyard, Comet and Bastion: one gimmick block each, a boss each
     CHECK(b.boss);
     CHECK(b.shape == Shape::Star);
     CHECK(b.hpBar);
-    CHECK(b.hp >= 200.0f);
+    CHECK(b.hp >= 100.0f);  // M4.7: bosses tuned down
     CHECK(b.launchTotal > 0);
     CHECK(ep.visual.color == "enemy_planet." + std::string(p));
   }

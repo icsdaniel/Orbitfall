@@ -3,7 +3,7 @@
   "planet": "large",
   "sun": "default",
   "autoStartSeconds": 0,
-  "startStardust": 300,
+  "startStardust": 900,
   "extraLanes": [
     { "id": "C", "bearingDeg": 100 },
     { "id": "D", "bearingDeg": 250 }

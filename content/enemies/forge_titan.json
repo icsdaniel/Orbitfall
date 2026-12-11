@@ -1,7 +1,7 @@
 {
-  "id": "forge_titan", "behavior": "lane", "layers": 1, "hp": 240,
+  "id": "forge_titan", "behavior": "lane", "layers": 1, "hp": 120,
   "speed": 12, "size": 34, "landDamage": 30, "bounty": 60,
-  "traits": ["armored"], "shield": 100,
+  "traits": ["armored"], "shield": 40,
   "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
   "boss": { "name": "Forge Titan" },
   "shape": "star", "visual": { "color": "enemy_planet.forge" }

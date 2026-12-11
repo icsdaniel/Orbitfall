@@ -1,9 +1,9 @@
 {
-  "id": "bastion_warden", "behavior": "lane", "layers": 1, "hp": 240,
+  "id": "bastion_warden", "behavior": "lane", "layers": 1, "hp": 110,
   "speed": 12, "size": 34, "landDamage": 30, "bounty": 60,
-  "traits": [], "shield": 120,
+  "traits": [], "shield": 40,
   "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
   "boss": { "name": "Bastion Warden" },
-  "launches": { "enemy": "bulwark", "count": 1, "every": 6, "total": 4 },
+  "launches": { "enemy": "bulwark", "count": 1, "every": 6, "total": 2 },
   "shape": "star", "visual": { "color": "enemy_planet.bastion" }
 }

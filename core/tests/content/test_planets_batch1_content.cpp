@@ -107,7 +107,7 @@ TEST_CASE("M4.5 bosses: one star per planet with an HP bar and one behaviour hoo
     CHECK(b.shape == Shape::Star);
     CHECK(b.hpBar);
     CHECK_FALSE(b.name.empty());
-    CHECK(b.hp >= 200.0f);
+    CHECK(b.hp >= 100.0f);  // M4.7: bosses tuned down (120-150 HP) so lane towers can stop them
     CHECK((b.launchTotal > 0 || b.shield > 0.0f));  // launches like a Carrier, or a shield
   }
   int bosses = 0;

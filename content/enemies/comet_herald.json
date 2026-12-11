@@ -1,5 +1,5 @@
 {
-  "id": "comet_herald", "behavior": "lane", "layers": 1, "hp": 200,
+  "id": "comet_herald", "behavior": "lane", "layers": 1, "hp": 110,
   "speed": 20, "size": 30, "landDamage": 30, "bounty": 60,
   "traits": [], "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
   "boss": { "name": "Comet Herald" },

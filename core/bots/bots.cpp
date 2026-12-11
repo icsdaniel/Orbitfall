@@ -1320,6 +1320,7 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
       switch (e.type) {
         case EventType::WaveStarted:
           current = static_cast<uint32_t>(e.a);
+          ++r.wavesPlayed;  // M4.7
           if (current < r.waves.size()) r.waves[current].started = true;
           break;
         case EventType::WaveCleared:

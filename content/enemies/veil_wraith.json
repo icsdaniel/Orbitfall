@@ -1,5 +1,5 @@
 {
-  "id": "veil_wraith", "behavior": "lane", "layers": 1, "hp": 220,
+  "id": "veil_wraith", "behavior": "lane", "layers": 1, "hp": 110,
   "speed": 16, "size": 32, "landDamage": 30, "bounty": 60,
   "traits": ["camo"], "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
   "boss": { "name": "Veil Wraith" },
