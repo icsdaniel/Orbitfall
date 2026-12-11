@@ -1,5 +1,6 @@
 // JSON -> ContentDB with validation. Exception-free (the GDExtension builds
 // with -fno-exceptions). Every problem becomes one line in `errors`.
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -307,6 +308,7 @@ struct PendingEnemy {
 };
 struct PendingSpawn {
   std::string lane, enemy;
+  bool fromPlanet = false;  // M4.3: a budget filled from the lane's enemy planet table
 };
 struct PendingSector {  // M4.2
   std::string planet, lane;
@@ -327,6 +329,7 @@ struct Loader {
   std::string damageWhere = "damage.json";
   std::vector<PendingEnemy> pendingEnemies;
   std::vector<std::vector<std::string>> pendingFavors;  // M4.2: per enemy planet
+  std::vector<std::vector<std::pair<std::string, float>>> pendingTables;  // M4.3: per enemy planet
   std::vector<std::string> enemyPlanetWhere;            // M4.2
   std::vector<PendingWaveSet> pendingWaveSets;
   std::vector<std::string> buildingWhere;
@@ -375,6 +378,14 @@ struct Loader {
     if (o.has("aim")) read_aim(o.object("aim"), r.aim);        // M2.11
     if (o.has("focus")) read_focus(o.object("focus"), r.focus);  // M2.11
     if (o.has("beamDimFloor")) o.num("beamDimFloor", r.beamDimFloor, Range{0.0, true, 1.0});  // M4.2
+    if (o.has("favorShare")) o.num("favorShare", r.favorShare, Range{0.0, true, 1.0});  // M4.3
+    if (o.has("scout")) {  // M4.3 { "cost", "waves" }
+      const Obj sc = o.object("scout");
+      if (sc.valid()) {
+        sc.num("cost", r.scoutCost, kNonNeg);
+        sc.integer("waves", r.scoutWaves, Range{1.0, false, 100.0});
+      }
+    }
   }
 
   // M2.11 "aim": { "offsetsDeg": [-60, -30, 0, 30, 60], "reaimCostFrac",
@@ -934,8 +945,28 @@ struct Loader {
         }
       }
     }
+    // M4.3: optional weighted spawn table, [ { "enemy", "weight" } ]; with it
+    // the favoured enemies follow from the weights (rules.favorShare).
+    std::vector<std::pair<std::string, float>> table;
+    if (o.has("spawnTable")) {
+      if (!favors.empty()) o.field_error("favors", "comes from 'spawnTable' (drop one of them)");
+      if (const Value* list = o.array("spawnTable")) {
+        if (list->array.empty()) o.field_error("spawnTable", "must not be empty");
+        if (list->array.size() > kMaxSpawnTable)
+          o.field_error("spawnTable", "at most " + std::to_string(kMaxSpawnTable) + " entries");
+        for (size_t i = 0; i < list->array.size(); ++i) {
+          const Obj e = o.element("spawnTable", *list, i);
+          if (!e.valid()) continue;
+          std::pair<std::string, float> row;
+          e.str("enemy", row.first);
+          e.num("weight", row.second, kPositive);
+          table.push_back(std::move(row));
+        }
+      }
+    }
     read_visual(o, p.visual, true);
     pendingFavors.push_back(std::move(favors));
+    pendingTables.push_back(std::move(table));
     enemyPlanetWhere.push_back(o.where());
     db.enemyPlanets.push_back(std::move(p));
   }
@@ -1024,7 +1055,9 @@ struct Loader {
             SpawnDef spawn;
             PendingSpawn ps;
             s.str("lane", ps.lane);
-            s.str("enemy", ps.enemy);
+            if (s.has("fromPlanet")) s.boolean("fromPlanet", ps.fromPlanet);  // M4.3
+            if (ps.fromPlanet && s.has("enemy")) s.field_error("enemy", "a 'fromPlanet' budget has no 'enemy'");
+            else if (!ps.fromPlanet) s.str("enemy", ps.enemy);
             s.integer("count", spawn.count, Range{1.0, false, 1000000.0});
             wave.spawns.push_back(spawn);
             pending.push_back(std::move(ps));
@@ -1173,6 +1206,35 @@ struct Loader {
       if (loops) err(where, "'split': splitting leads back to '" + e.id + "' (it would never end)");
     }
 
+    // M4.2: favoured enemies of each enemy planet. M4.3: or its spawn table,
+    // whose entries with at least rules.favorShare of the weight are favoured
+    // (heaviest first).
+    for (size_t i = 0; i < db.enemyPlanets.size(); ++i) {
+      EnemyPlanetDef& ep = db.enemyPlanets[i];
+      for (const std::string& id : pendingFavors[i]) {
+        const int e = db.enemy_index(id);
+        if (e == kNoIndex) err(enemyPlanetWhere[i], "'favors': unknown enemy id '" + id + "'");
+        else ep.favors.push_back(e);
+      }
+      float total = 0.0f;
+      for (const auto& row : pendingTables[i]) {
+        const int e = db.enemy_index(row.first);
+        if (e == kNoIndex) {
+          err(enemyPlanetWhere[i], "'spawnTable': unknown enemy id '" + row.first + "'");
+          continue;
+        }
+        ep.spawnTable.push_back({e, row.second});
+        total += row.second;
+      }
+      std::vector<EnemyPlanetDef::SpawnWeight> byWeight = ep.spawnTable;
+      std::stable_sort(byWeight.begin(), byWeight.end(),
+                       [](const EnemyPlanetDef::SpawnWeight& a, const EnemyPlanetDef::SpawnWeight& b) {
+                         return a.weight > b.weight;
+                       });
+      for (const EnemyPlanetDef::SpawnWeight& row : byWeight)
+        if (row.weight >= db.rules.favorShare * total) ep.favors.push_back(row.enemy);
+    }
+
     for (size_t i = 0; i < db.waveSets.size(); ++i) {
       WaveSetDef& ws = db.waveSets[i];
       const PendingWaveSet& pw = pendingWaveSets[i];
@@ -1222,6 +1284,16 @@ struct Loader {
             else if (!ws.sector.empty() && !laneOwned[static_cast<size_t>(spawn.lane)])
               err(where, "'lane': lane '" + ps.lane + "' has no enemy planet in the sector");
           }
+          // M4.3: a budget is filled from the spawn table of the lane's enemy planet.
+          if (ps.fromPlanet && spawn.lane != kNoIndex) {
+            for (const SectorPlanetDef& sp : ws.sector)
+              if (sp.lane == spawn.lane) spawn.planet = sp.planet;
+            if (spawn.planet == kNoIndex)
+              err(where, "'fromPlanet': the lane has no enemy planet in the sector");
+            else if (db.enemyPlanets[static_cast<size_t>(spawn.planet)].spawnTable.empty())
+              err(where, "'fromPlanet': enemy planet '" + db.enemyPlanets[static_cast<size_t>(spawn.planet)].id +
+                             "' has no 'spawnTable'");
+          }
         }
         // M2.10 volleys: the object must exist and start above the planet.
         for (size_t v = 0; v < ws.waves[w].volleys.size(); ++v) {
@@ -1239,15 +1311,6 @@ struct Loader {
           if (planet != nullptr && !(f.spawnRadius > planet->radius))
             err(where, "'object': '" + id + "' needs a 'spawnRadius' above the planet's radius to fall in a volley");
         }
-      }
-    }
-
-    // M4.2: favoured enemies of each enemy planet.
-    for (size_t i = 0; i < db.enemyPlanets.size(); ++i) {
-      for (const std::string& id : pendingFavors[i]) {
-        const int e = db.enemy_index(id);
-        if (e == kNoIndex) err(enemyPlanetWhere[i], "'favors': unknown enemy id '" + id + "'");
-        else db.enemyPlanets[i].favors.push_back(e);
       }
     }
 

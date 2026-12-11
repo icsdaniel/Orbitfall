@@ -22,6 +22,10 @@ var bands: BandController
 ## Latest get_forecast (set by Game): lane bearings when there is no sector.
 var forecast: Array[Dictionary] = []
 var selected_index: int = -1
+## M4.3: get_enemy_defs(), for the favoured-enemy icons under each planet.
+var enemy_defs: Array[Dictionary] = []
+## Favoured-enemy icons drawn in the last frame (for tests).
+var favored_drawn: int = 0
 var planets: Array[Dictionary] = []
 
 
@@ -89,6 +93,7 @@ func selected_planet() -> Dictionary:
 
 
 func _draw() -> void:
+	favored_drawn = 0
 	if sim == null or camera == null or bands == null or bands.map_weight <= 0.01:
 		return
 	var a: float = bands.map_weight
@@ -185,6 +190,20 @@ func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
 		HORIZONTAL_ALIGNMENT_CENTER, 220.0, 20, Color(Palette.TEXT if alive else Palette.TEXT_DIM, a))
 	draw_string(font, c + Vector2(-110.0, y + 22.0), dim_text(p),
 		HORIZONTAL_ALIGNMENT_CENTER, 220.0, 17, Color(Palette.SUN_WARM if alive else Palette.TEXT_DIM, a))
+	if alive:
+		_draw_favored(p, c + Vector2(0.0, y + 44.0), a)
+
+
+## M4.3: the planet's favoured enemies (from its spawn table) as forecast icons.
+func _draw_favored(p: Dictionary, centre: Vector2, a: float) -> void:
+	var favored: PackedStringArray = PackedStringArray(p.get("favored", PackedStringArray()))
+	var step: float = 30.0
+	var x0: float = centre.x - step * 0.5 * float(favored.size() - 1)
+	for i: int in favored.size():
+		var at: Vector2 = Vector2(x0 + step * i, centre.y)
+		draw_circle(at, 14.0, Color(0.06, 0.07, 0.12, 0.85 * a))
+		PlanetTimeline.draw_enemy(self, PlanetTimeline.find_def(enemy_defs, favored[i]), at, 10.0)
+		favored_drawn += 1
 
 
 ## Where a ray from `from` (inside `rect`) leaves it.

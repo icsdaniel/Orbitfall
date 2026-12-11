@@ -39,6 +39,7 @@ enum class EventType : uint8_t {
   AimChanged,       // M2.11: a = site, b = building index, x = new aim offset (rad), value = cost paid
   WeakPointHit,     // M2.4: a = enemy type, b = building index of the shot, x/y, value = damage
   EnemyPlanetDestroyed,  // M4.2: a = enemy planet index (World::enemyPlanets), b = its def, x/y = where
+  EnemyPlanetScouted,    // M4.3: a = enemy planet index, b = last 0-based wave whose counts show
   Count
 };
 

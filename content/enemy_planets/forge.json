@@ -5,6 +5,10 @@
   "shield": 100,
   "dim": 0.85,
   "radius": 130,
-  "favors": ["brick"],
+  "spawnTable": [
+    { "enemy": "brick", "weight": 50 },
+    { "enemy": "drifter_blue", "weight": 25 },
+    { "enemy": "drifter_green", "weight": 25 }
+  ],
   "visual": { "shape": "circle", "color": "enemy_planet.forge" }
 }

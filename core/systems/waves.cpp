@@ -39,8 +39,9 @@ void spawners(World& world, float dt) {
   if (!world.running()) return;
   const WaveDef* wave = currentWave(world);
   if (wave == nullptr) return;
-  for (size_t s = 0; s < wave->spawns.size(); ++s) {
-    const SpawnDef& spawn = wave->spawns[s];
+  const SpawnSpan spawns = world.waveSpawns(world.waveIndex);  // M4.3: as rolled at run start
+  for (size_t s = 0; s < spawns.size(); ++s) {
+    const SpawnDef& spawn = spawns[s];
     uint16_t& done = world.spawned[s];
     if (!laneOpen(world, spawn.lane)) {  // M4.2: a destroyed planet's lane sends nothing more
       done = static_cast<uint16_t>(spawn.count);
@@ -79,8 +80,9 @@ void waveFlow(World& world, float /*dt*/) {
   if (world.phase != Phase::Wave) return;
   const WaveDef* wave = currentWave(world);
   if (wave == nullptr || world.enemies.count > 0 || world.falling.count > 0) return;
-  for (size_t s = 0; s < wave->spawns.size(); ++s) {
-    if (world.spawned[s] < wave->spawns[s].count) return;
+  const SpawnSpan spawns = world.waveSpawns(world.waveIndex);  // M4.3
+  for (size_t s = 0; s < spawns.size(); ++s) {
+    if (world.spawned[s] < spawns[s].count) return;
   }
   for (size_t v = 0; v < wave->volleys.size(); ++v) {  // M2.10
     if (world.volleysSpawned[v] < wave->volleys[v].count) return;
@@ -99,6 +101,52 @@ void waveFlow(World& world, float /*dt*/) {
   }
 }
 
+WaveForecast forecastWave(const World& world, size_t index, bool exact, bool icons, bool ghosts) {
+  WaveForecast f;
+  if (world.content == nullptr || world.waveSet == nullptr || world.planet == nullptr ||
+      index >= world.waveSet->waves.size()) {
+    return f;
+  }
+  const WaveDef& wave = world.waveSet->waves[index];
+  const float radius = world.planet->radius;
+  f.wave = wave.wave;
+  f.lightMult = wave.lightMult;
+  f.exact = exact;
+  if (!icons && !exact) return f;
+  for (const SpawnDef& spawn : world.waveSpawns(index)) {
+    if (!laneOpen(world, spawn.lane)) continue;  // M4.2: its planet is destroyed
+    const EnemyDef& def = world.content->enemies[static_cast<size_t>(spawn.enemy)];
+    ForecastEntry e;
+    e.lane = spawn.lane;
+    e.source = lanePlanet(world, spawn.lane);  // M4.3
+    e.laneBearing = world.planet->lanes[static_cast<size_t>(spawn.lane)].bearing;
+    e.enemy = spawn.enemy;
+    e.count = exact || planetScouted(world, e.source, index) ? spawn.count : -1;
+    e.shadowCaster = def.shadowCaster;
+    e.drops = def.hasBomber ? def.bomber.bomb : kNoIndex;  // M2.10
+    f.entries.push_back(e);
+
+    if (!exact || !ghosts || !def.shadowCaster || !def.hasHover || world.sun == nullptr) continue;
+    // Ghost arc per unit: the sun where its path puts it when the unit
+    // reaches its hover point, and the shadow it would park there.
+    const float half = 0.5f * world.sun->beamWidth < radius ? 0.5f * world.sun->beamWidth : radius;
+    for (int unit = 0; unit < spawn.count; ++unit) {
+      const float travel = def.speed > 0.0f
+                               ? (def.hover.spawnRadius - def.hover.hoverRadius) / def.speed
+                               : 0.0f;
+      const float arrival = spawnTime(wave, spawn.count, unit) + travel;
+      float sigma = world.sunBearing;
+      if (world.sunPath != nullptr) sigma = world.sunPath->advance(*world.sun, sigma, arrival);
+      const float o = eclipserOffsetAt(world, def.size, sigma);
+      const float lo = clampf(o - def.size, -half, half), hi = clampf(o + def.size, -half, half);
+      f.eclipserGhostArcs.push_back(sigma + std::asin(lo / radius));
+      f.eclipserGhostArcs.push_back(sigma + std::asin(hi / radius));
+    }
+  }
+  appendVolleyEntries(wave, exact, f.entries);  // M2.10
+  return f;
+}
+
 std::vector<WaveForecast> forecast(const World& world, int count) {
   std::vector<WaveForecast> out;
   if (world.content == nullptr || world.waveSet == nullptr || world.planet == nullptr || count <= 0) {
@@ -108,49 +156,59 @@ std::vector<WaveForecast> forecast(const World& world, int count) {
   const size_t first = world.waveIndex + (world.phase == Phase::Wave ? 1u : 0u);
   if (first >= waves.size() || world.phase == Phase::Won || world.phase == Phase::Lost) return out;
   const ForecastDef& view = waves[first].forecast;
-  const float radius = world.planet->radius;
-
   for (size_t k = 0; k < static_cast<size_t>(count) && first + k < waves.size(); ++k) {
-    const WaveDef& wave = waves[first + k];
-    WaveForecast f;
-    f.wave = wave.wave;
-    f.lightMult = wave.lightMult;
-    f.exact = static_cast<int>(k) < view.exactAhead;
-    if (static_cast<int>(k) < view.iconsAhead || f.exact) {
-      for (const SpawnDef& spawn : wave.spawns) {
-        if (!laneOpen(world, spawn.lane)) continue;  // M4.2: its planet is destroyed
-        const EnemyDef& def = world.content->enemies[static_cast<size_t>(spawn.enemy)];
-        ForecastEntry e;
-        e.lane = spawn.lane;
-        e.laneBearing = world.planet->lanes[static_cast<size_t>(spawn.lane)].bearing;
-        e.enemy = spawn.enemy;
-        e.count = f.exact ? spawn.count : -1;
-        e.shadowCaster = def.shadowCaster;
-        e.drops = def.hasBomber ? def.bomber.bomb : kNoIndex;  // M2.10
-        f.entries.push_back(e);
-
-        if (!f.exact || !def.shadowCaster || !def.hasHover || world.sun == nullptr) continue;
-        // Ghost arc per unit: the sun where its path puts it when the unit
-        // reaches its hover point, and the shadow it would park there.
-        const float half = 0.5f * world.sun->beamWidth < radius ? 0.5f * world.sun->beamWidth : radius;
-        for (int unit = 0; unit < spawn.count; ++unit) {
-          const float travel = def.speed > 0.0f
-                                   ? (def.hover.spawnRadius - def.hover.hoverRadius) / def.speed
-                                   : 0.0f;
-          const float arrival = spawnTime(wave, spawn.count, unit) + travel;
-          float sigma = world.sunBearing;
-          if (world.sunPath != nullptr) sigma = world.sunPath->advance(*world.sun, sigma, arrival);
-          const float o = eclipserOffsetAt(world, def.size, sigma);
-          const float lo = clampf(o - def.size, -half, half), hi = clampf(o + def.size, -half, half);
-          f.eclipserGhostArcs.push_back(sigma + std::asin(lo / radius));
-          f.eclipserGhostArcs.push_back(sigma + std::asin(hi / radius));
-        }
-      }
-      appendVolleyEntries(wave, f.exact, f.entries);  // M2.10
-    }
-    out.push_back(std::move(f));
+    const bool exact = static_cast<int>(k) < view.exactAhead;
+    out.push_back(forecastWave(world, first + k, exact, static_cast<int>(k) < view.iconsAhead, true));
   }
   return out;
+}
+
+int rollSpawnTable(const EnemyPlanetDef& def, Rng& rng) {
+  if (def.spawnTable.empty()) return -1;
+  float total = 0.0f;
+  for (const EnemyPlanetDef::SpawnWeight& row : def.spawnTable) total += row.weight;
+  const float r = rng.nextFloat() * total;
+  float acc = 0.0f;
+  for (size_t i = 0; i < def.spawnTable.size(); ++i) {
+    acc += def.spawnTable[i].weight;
+    if (r < acc) return static_cast<int>(i);
+  }
+  return static_cast<int>(def.spawnTable.size()) - 1;  // rounding at the top end
+}
+
+void rollWaveSpawns(World& world, uint32_t seed) {
+  world.rolledSpawns.clear();
+  world.rolledWaveStart.clear();
+  world.rolledFromTables = false;
+  world.rolledWaveStart.push_back(0);
+  if (world.waveSet == nullptr || world.content == nullptr) return;
+  Rng rng;
+  rng.seed(seed ^ 0x5CA77E12u);  // a stream of its own: world.rng is not drawn from
+  int counts[kMaxSpawnTable];
+  for (const WaveDef& wave : world.waveSet->waves) {
+    for (const SpawnDef& spawn : wave.spawns) {
+      if (spawn.planet == kNoIndex) {
+        world.rolledSpawns.push_back(spawn);
+        continue;
+      }
+      world.rolledFromTables = true;
+      const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(spawn.planet)];
+      const size_t rows = def.spawnTable.size() < kMaxSpawnTable ? def.spawnTable.size() : kMaxSpawnTable;
+      for (size_t j = 0; j < rows; ++j) counts[j] = 0;
+      for (int u = 0; u < spawn.count; ++u) {
+        const int j = rollSpawnTable(def, rng);
+        if (j >= 0 && static_cast<size_t>(j) < rows) ++counts[j];
+      }
+      for (size_t j = 0; j < rows; ++j) {
+        if (counts[j] == 0) continue;
+        SpawnDef rolled = spawn;
+        rolled.enemy = def.spawnTable[j].enemy;
+        rolled.count = counts[j];
+        world.rolledSpawns.push_back(rolled);
+      }
+    }
+    world.rolledWaveStart.push_back(static_cast<uint32_t>(world.rolledSpawns.size()));
+  }
 }
 
 void appendVolleyEntries(const WaveDef& wave, bool exact, std::vector<ForecastEntry>& out) {

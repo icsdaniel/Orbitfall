@@ -25,6 +25,9 @@ class EntryIcon:
 	## M2.5: trait bits (BatchRenderer.TRAIT_*), drawn as the same cues as in the
 	## world and the codex, so a Spore and a Splitter of one colour tell apart.
 	var traits: int = 0
+	## M4.3: the enemy planet that sends it (name and colour dot); "" for none.
+	var source_name: String = ""
+	var source_color: Color = Color.WHITE
 
 	func _init() -> void:
 		custom_minimum_size = Vector2(70.0, 56.0)
@@ -45,6 +48,9 @@ class EntryIcon:
 		CodexPanel.draw_cued_shape(self, shape, centre, 12.0, color, traits & ~BatchRenderer.TRAIT_LAYERED)
 		if drops:  # M2.10: bomb dot under a bomber
 			draw_circle(centre + Vector2(11.0, 11.0), 4.5, Palette.named("falling.bomb"))
+		if source_name != "":  # M4.3: a dot in the source planet's colour
+			draw_circle(Vector2(4.0, 4.0), 4.5, source_color)
+			draw_arc(Vector2(4.0, 4.0), 4.5, 0.0, TAU, 12, Color(0.0, 0.0, 0.0, 0.8), 1.0, true)
 		if count >= 0:
 			draw_string(font, Vector2(36.0, 25.0), "x%d" % count,
 				HORIZONTAL_ALIGNMENT_LEFT, -1.0, 20, Palette.TEXT)
@@ -93,6 +99,7 @@ var _row: HBoxContainer
 var _signature: String = ""
 var _enemy_defs: Array[Dictionary] = []
 var _falling_defs: Array[Dictionary] = []  # M2.10
+var _sources: Dictionary[int, Dictionary] = {}  # M4.3: enemy planet index -> {name, color}
 var _cards: int = 0
 var _entries: int = 0
 
@@ -115,6 +122,17 @@ func set_enemy_defs(defs: Array[Dictionary]) -> void:
 func set_falling_defs(defs: Array[Dictionary]) -> void:
 	_falling_defs = defs
 	_signature = ""
+
+
+## M4.3: enemy planets (get_enemy_planets) that entries name as their source.
+func set_sources(planets: Array[Dictionary]) -> void:
+	var next: Dictionary[int, Dictionary] = {}
+	for p: Dictionary in planets:
+		next[int(p.get("index", -1))] = {
+			"name": str(p.get("name", "")), "color": Palette.named(str(p.get("color_key", "")))}
+	if str(next) != str(_sources):
+		_sources = next
+		_signature = ""
 
 
 ## Number of wave cards currently shown.
@@ -202,9 +220,14 @@ func _make_card(wave: Dictionary, is_next: bool, in_wave: bool) -> Control:
 		icon.count = int(entry.get("count", -1))
 		icon.bearing = Palette.angle_of(entry.get("lane_bearing", 0.0))
 		icon.shadow_caster = bool(entry.get("shadow_caster", false))
+		var source: Dictionary = _sources.get(int(entry.get("source", -1)), {})
+		if not source.is_empty():  # M4.3
+			icon.source_name = str(source["name"])
+			icon.source_color = source["color"]
 		icon.compact = not bool(wave.get("exact", is_next))
 		if icon.compact:
-			icon.custom_minimum_size = Vector2(38.0, 56.0)
+			# M4.3: a scouted planet's entries in a far wave show their count (no degrees).
+			icon.custom_minimum_size = Vector2(62.0 if icon.count >= 0 else 32.0, 56.0)
 		elif icon.count >= 100:
 			icon.custom_minimum_size = Vector2(84.0, 56.0)  # room for three digits
 		icons.add_child(icon)

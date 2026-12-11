@@ -316,7 +316,7 @@ struct Bot {
       }
     }
     bool caster = false;
-    for (const SpawnDef& sp : w.waveSet->waves[wave].spawns) {
+    for (const SpawnDef& sp : w.waveSpawns(wave)) {
       caster = caster || db.enemies[static_cast<size_t>(sp.enemy)].shadowCaster;
     }
     if (caster) {
@@ -508,9 +508,8 @@ struct Bot {
   // Lane the coming wave puts the most hit points on.
   int heaviestLane() {
     const World& w = world();
-    const WaveDef& wave = w.waveSet->waves[w.waveIndex];
     std::vector<float> load(w.planet->lanes.size(), 0.0f);
-    for (const SpawnDef& sp : wave.spawns) {
+    for (const SpawnDef& sp : w.waveSpawns(w.waveIndex)) {
       if (sp.lane < 0 || sp.lane >= static_cast<int>(load.size())) continue;
       if (db.enemies[static_cast<size_t>(sp.enemy)].behavior != EnemyBehavior::Lane) continue;
       load[static_cast<size_t>(sp.lane)] += static_cast<float>(sp.count) * totalHp(sp.enemy);
@@ -524,7 +523,7 @@ struct Bot {
 
   bool comingWaveHasCaster() {
     const World& w = world();
-    for (const SpawnDef& sp : w.waveSet->waves[w.waveIndex].spawns) {
+    for (const SpawnDef& sp : w.waveSpawns(w.waveIndex)) {
       if (db.enemies[static_cast<size_t>(sp.enemy)].shadowCaster) return true;
     }
     return false;
@@ -603,7 +602,7 @@ struct Bot {
     // M2.4: a lane that brings weak-point enemies gets a Lance right under
     // it (these bots never aim it; the lane is where it does most good).
     if (precision >= 0) {
-      for (const SpawnDef& sp : w.waveSet->waves[w.waveIndex].spawns) {
+      for (const SpawnDef& sp : w.waveSpawns(w.waveIndex)) {
         if (!db.enemies[static_cast<size_t>(sp.enemy)].hasWeakPoint) continue;
         if (sp.lane < 0 || sp.lane >= static_cast<int>(laneSlots.size())) continue;
         const std::vector<int>& lane = laneSlots[static_cast<size_t>(sp.lane)];
@@ -743,7 +742,7 @@ struct Bot {
     // of its battery when weak-point enemies are coming: one, two from four.
     if (strategy == Strategy::RotateToWeakPoint && precision >= 0) {
       int weakUnits = 0;
-      for (const SpawnDef& sp : w.waveSet->waves[w.waveIndex].spawns)
+      for (const SpawnDef& sp : w.waveSpawns(w.waveIndex))
         if (db.enemies[static_cast<size_t>(sp.enemy)].hasWeakPoint) weakUnits += sp.count;
       const int wantLances = weakUnits == 0 ? 0 : (weakUnits >= 4 ? 2 : 1);
       int have = 0;
