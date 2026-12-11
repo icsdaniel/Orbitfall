@@ -21,6 +21,7 @@
 #include "systems/enemies.h"
 #include "systems/combat.h"
 #include "systems/falling.h"
+#include "systems/sectors.h"
 #include "systems/shadows.h"
 
 namespace orbitfall_binding {
@@ -146,6 +147,11 @@ struct Snapshot {
   std::vector<float> fallingRender, fallingVelX, fallingVelY;
   std::vector<ShieldView> shields;
   std::vector<FallingWarningView> warnings;
+  // --- M4.2 sector ---
+  orbitfall::EnemyPlanetState enemyPlanets[orbitfall::kMaxEnemyPlanets];
+  uint32_t enemyPlanetCount = 0;
+  float beamDimming = 1.0f;
+  float sectorRadius = 0.0f;
 };
 
 namespace detail {
@@ -212,6 +218,10 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   s.sunBearing = w.sunBearing;
   s.beamWidth = w.sun ? w.sun->beamWidth : 0.0f;
   s.beamStrength = w.beamStrength;
+  s.beamDimming = w.beamDimming;  // M4.2
+  s.enemyPlanetCount = w.enemyPlanetCount;
+  for (uint32_t i = 0; i < w.enemyPlanetCount; ++i) s.enemyPlanets[i] = w.enemyPlanets[i];
+  s.sectorRadius = orbitfall::sectorRadius(w);
   s.incomePerSecond = w.incomePerSecond;
   // M2.7
   s.drillIncomePerSecond = w.drillIncomePerSecond;

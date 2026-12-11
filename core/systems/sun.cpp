@@ -5,6 +5,7 @@
 #include "sim/mathx.h"
 #include "sim/world.h"
 #include "systems/enemies.h"
+#include "systems/sectors.h"
 #include "systems/shadows.h"
 #include "systems/systems.h"
 #include "systems/towers.h"
@@ -47,7 +48,8 @@ void sunlight(World& world, float dt) {
   if (world.running() && world.sunPath != nullptr) {
     world.sunBearing = world.sunPath->advance(*world.sun, world.sunBearing, dt);
   }
-  world.beamStrength = world.sun->baseStrength * world.lightMult;
+  world.beamDimming = sectorDimming(world);  // M4.2: each living enemy planet dims the sun
+  world.beamStrength = world.sun->baseStrength * world.lightMult * world.beamDimming;
 
   const float radius = world.planet->radius, width = world.sun->beamWidth;
   const float sx = std::cos(world.sunBearing), sy = std::sin(world.sunBearing);
@@ -62,6 +64,13 @@ void sunlight(World& world, float dt) {
       if (!def.shadowCaster || (e.flags[i] & kEnemyDead)) continue;
       if (casterInterval(e.posX[i], e.posY[i], def.size, sx, sy, radius, world.shade[count])) ++count;
     }
+  }
+  // M4.2: enemy planets between the sun and the home planet shade it too.
+  for (uint32_t i = 0; i < world.enemyPlanetCount && count < static_cast<uint32_t>(world.shade.size()); ++i) {
+    const EnemyPlanetState& p = world.enemyPlanets[i];
+    if (!p.alive) continue;
+    const float r = world.content->enemyPlanets[static_cast<size_t>(p.def)].radius;
+    if (casterInterval(p.x, p.y, r, sx, sy, radius, world.shade[count])) ++count;
   }
   world.shadeCount = mergeIntervals(world.shade.data(), count);
 

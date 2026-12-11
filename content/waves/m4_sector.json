@@ -1,0 +1,47 @@
+{
+  "id": "m4_sector",
+  "planet": "medium",
+  "sun": "default",
+  "autoStartSeconds": 0,
+  "sector": {
+    "planets": [
+      { "planet": "forge", "lane": "A", "distance": 3300, "distanceJitter": 300 },
+      { "planet": "hive", "lane": "B", "distance": 3800, "distanceJitter": 300 }
+    ]
+  },
+  "waves": [
+    { "wave": 1, "lightMult": 1.0, "spawnSeconds": 14,
+      "spawns": [ {"lane": "A", "enemy": "drifter_red", "count": 10},
+                  {"lane": "B", "enemy": "drifter_red", "count": 6} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 2, "lightMult": 1.0, "spawnSeconds": 15,
+      "spawns": [ {"lane": "A", "enemy": "brick", "count": 3},
+                  {"lane": "A", "enemy": "drifter_blue", "count": 8},
+                  {"lane": "B", "enemy": "drifter_blue", "count": 12} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 3, "lightMult": 1.0, "spawnSeconds": 16,
+      "spawns": [ {"lane": "A", "enemy": "brick", "count": 5},
+                  {"lane": "B", "enemy": "dart", "count": 14},
+                  {"lane": "B", "enemy": "drifter_blue", "count": 14} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 4, "lightMult": 1.0, "spawnSeconds": 17,
+      "spawns": [ {"lane": "A", "enemy": "brick", "count": 6},
+                  {"lane": "A", "enemy": "drifter_blue", "count": 20},
+                  {"lane": "B", "enemy": "eclipser", "count": 1},
+                  {"lane": "B", "enemy": "drifter_green", "count": 20} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 5, "lightMult": 0.7, "spawnSeconds": 18,
+      "spawns": [ {"lane": "A", "enemy": "brick", "count": 8},
+                  {"lane": "A", "enemy": "drifter_green", "count": 25},
+                  {"lane": "B", "enemy": "dart", "count": 35},
+                  {"lane": "B", "enemy": "drifter_green", "count": 30} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} },
+    { "wave": 6, "lightMult": 1.0, "spawnSeconds": 20,
+      "spawns": [ {"lane": "A", "enemy": "eclipser", "count": 1},
+                  {"lane": "A", "enemy": "brick", "count": 10},
+                  {"lane": "A", "enemy": "drifter_green", "count": 40},
+                  {"lane": "B", "enemy": "dart", "count": 50},
+                  {"lane": "B", "enemy": "drifter_green", "count": 60} ],
+      "forecast": {"exactAhead": 1, "iconsAhead": 3} }
+  ]
+}
