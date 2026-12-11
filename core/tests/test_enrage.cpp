@@ -2,8 +2,14 @@
 // number across loops, only in a sector run (never in endless, never with
 // afterWaves 0), a sector may set its own start; enraged budgets grow and
 // enemies get tougher, authored entries keep their counts, and the forecast
-// promises exactly what spawns and the toughness the wave gets.
+// promises exactly what spawns and the toughness the wave gets. On shipped
+// content: every sector set is won by the sensible bot inside the pacing
+// target, while never-build and never-rotate lose, the latter by the enrage.
+#include <string>
 #include <vector>
+
+#include "bots/bots.h"
+#include "content/content_loader.h"
 
 #include "doctest/doctest.h"
 #include "sim/sim.h"
@@ -15,6 +21,10 @@
 
 using namespace orbitfall;
 using namespace orbitfall_test;
+
+#ifndef ORBITFALL_CONTENT_DIR
+#define ORBITFALL_CONTENT_DIR "../content"
+#endif
 
 namespace {
 
@@ -170,4 +180,31 @@ TEST_CASE("M4.7 enrage: an enraged wave's enemies take less damage") {
   const float hp = w.enemies.hp[0];
   CHECK_FALSE(damageEnemy(w, 0, 0.5f * hp));
   CHECK(w.enemies.hp[0] == doctest::Approx(0.75f * hp));
+}
+
+TEST_CASE("M4.7 sector sets: sensible wins inside the pacing target, the controls lose") {
+  ContentDB db;
+  std::vector<std::string> errors;
+  REQUIRE(load_content(ORBITFALL_CONTENT_DIR, db, errors));
+  using orbitfall_bots::Strategy;
+  for (const char* id : {"m4_sector", "m4_sector4", "m4_sector_b"}) {
+    CAPTURE(std::string(id));
+    orbitfall_bots::RunOptions options;
+    options.waveSet = db.wave_set_index(id);
+    REQUIRE(options.waveSet != kNoIndex);
+    for (uint32_t seed = 1; seed <= 2; ++seed) {
+      options.seed = seed;
+      CAPTURE(seed);
+      const orbitfall_bots::RunResult r = orbitfall_bots::play(db, Strategy::Sensible, options);
+      CHECK(r.phase == Phase::Won);
+      CHECK(r.hp >= 10.0f);  // some margin
+      CHECK(r.wavesPlayed <= static_cast<uint32_t>(db.rules.enrage.afterWaves));  // won before the enrage
+    }
+    options.seed = 1;
+    CHECK(orbitfall_bots::play(db, Strategy::Never, options).phase == Phase::Lost);
+    const orbitfall_bots::RunResult still = orbitfall_bots::play(db, Strategy::NeverRotate, options);
+    CHECK(still.phase == Phase::Lost);
+    // Never sieging, it falls within a few waves of the enrage, not dozens later.
+    CHECK(still.wavesPlayed <= static_cast<uint32_t>(db.rules.enrage.afterWaves) + 8u);
+  }
 }
