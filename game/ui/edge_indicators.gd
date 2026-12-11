@@ -134,7 +134,12 @@ func _draw_planets() -> void:
 		draw_circle(c, 12.0, color)
 		draw_colored_polygon(PackedVector2Array(
 			[at + dir * 16.0, at + dir * 6.0 + side * 8.0, at + dir * 6.0 - side * 8.0]), color)
-		var label_at: Vector2 = c - dir * (34.0 + 70.0 * absf(dir.x)) + Vector2(-80.0, 6.0)
+		# M4.5: beside the lane, not on it, so units coming down the lane (a Carrier,
+		# a boss and their HP bars) are never under the label.
+		var label_at: Vector2 = c + Vector2(-80.0, 40.0 if dir.y >= 0.0 else -26.0)
+		var view: Rect2 = get_viewport_rect()
+		label_at.x = clampf(label_at.x, 4.0, view.size.x - 164.0)
+		label_at.y = clampf(label_at.y, 20.0, view.size.y - 6.0)
 		draw_string(font, label_at, "%s  %s" % [str(p.get("name", "?")), MapOverlay.dim_text(p)],
 			HORIZONTAL_ALIGNMENT_CENTER, 160.0, 15, Palette.TEXT if alive else Palette.TEXT_DIM)
 

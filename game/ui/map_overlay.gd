@@ -193,9 +193,9 @@ func _draw_planet(p: Dictionary, a: float, font: Font) -> void:
 			Color(Palette.TEXT, a))
 	# HP ring (green on dark), shield ring outside it (cyan).
 	var hp_frac: float = float(p.get("hp", 0.0)) / maxf(float(p.get("hp_max", 1.0)), 0.001)
-	draw_arc(c, r + 6.0, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.7 * a), 5.0, true)
+	draw_arc(c, r + 6.0, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.7 * body_a), 5.0, true)
 	if hp_frac > 0.0:
-		draw_arc(c, r + 6.0, -PI * 0.5, -PI * 0.5 + TAU * hp_frac, 48, Color(Palette.GOOD, a), 4.0, true)
+		draw_arc(c, r + 6.0, -PI * 0.5, -PI * 0.5 + TAU * hp_frac, 48, Color(Palette.GOOD, body_a), 4.0, true)
 	var shield_max: float = float(p.get("shield_max", 0.0))
 	if shield_max > 0.0 and float(p.get("shield", 0.0)) > 0.0:
 		var frac: float = float(p.get("shield", 0.0)) / shield_max

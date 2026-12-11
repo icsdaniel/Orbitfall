@@ -201,6 +201,14 @@ func show_forecast(forecast: Array[Dictionary], in_wave: bool = false) -> void:
 	for i: int in forecast.size():
 		var card: Control = _make_card(forecast[i], i == 0, in_wave)
 		_row.add_child(card)
+		if i == 0 and get_combined_minimum_size().x > max_width:
+			# M4.5: a four-lane wave is too wide even alone: drop the degrees.
+			for node: Node in card.find_children("*", "Control", true, false):
+				_entries -= 1 if node is EntryIcon else 0
+			_row.remove_child(card)
+			card.queue_free()
+			card = _make_card(forecast[i], true, in_wave, true)
+			_row.add_child(card)
 		if i > 0 and get_combined_minimum_size().x > max_width:
 			for node: Node in card.find_children("*", "Control", true, false):
 				_entries -= 1 if node is EntryIcon else 0
@@ -210,7 +218,7 @@ func show_forecast(forecast: Array[Dictionary], in_wave: bool = false) -> void:
 		_cards += 1
 
 
-func _make_card(wave: Dictionary, is_next: bool, in_wave: bool) -> Control:
+func _make_card(wave: Dictionary, is_next: bool, in_wave: bool, narrow: bool = false) -> Control:
 	var card: PanelContainer = PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bg: Color = Color(0.16, 0.20, 0.32, 0.95) if is_next else Color(0.10, 0.12, 0.20, 0.9)
@@ -263,7 +271,7 @@ func _make_card(wave: Dictionary, is_next: bool, in_wave: bool) -> Control:
 		if not source.is_empty():  # M4.3
 			icon.source_name = str(source["name"])
 			icon.source_color = source["color"]
-		icon.compact = not bool(wave.get("exact", is_next))
+		icon.compact = narrow or not bool(wave.get("exact", is_next))
 		if icon.veiled:
 			icon.custom_minimum_size = Vector2(36.0, 56.0)
 		elif icon.compact:
