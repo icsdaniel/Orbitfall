@@ -48,6 +48,11 @@ struct StressState {
   uint32_t laneTypeCount = 0;
   int hoverTypes[8] = {};
   uint32_t hoverTypeCount = 0;
+  // Launchers (Carriers) and bosses: spawned once at setup with the hover
+  // enemies, never by the top-up, so their children cannot grow the load as
+  // content is added (the scenario measures a fixed population).
+  int specialTypes[16] = {};
+  uint32_t specialTypeCount = 0;
   int shotTypes[16] = {};  // buildings whose dot/shell shots are injected
   uint32_t shotTypeCount = 0;
   int fallingTypes[8] = {};

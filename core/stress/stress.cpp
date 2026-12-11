@@ -48,11 +48,13 @@ uint32_t capacityFor(uint32_t n, uint32_t floor) {
 
 void pickContent(StressState& s) {
   const ContentDB& db = *s.db;
-  s.laneTypeCount = s.hoverTypeCount = s.shotTypeCount = s.fallingTypeCount = 0;
+  s.laneTypeCount = s.hoverTypeCount = s.shotTypeCount = s.fallingTypeCount = s.specialTypeCount = 0;
   int cheapest = -1;
   for (size_t i = 0; i < db.enemies.size(); ++i) {
     const EnemyDef& def = db.enemies[i];
-    if (def.behavior == EnemyBehavior::Lane) {
+    if (def.behavior == EnemyBehavior::Lane && (def.launchInto != kNoIndex || def.boss)) {
+      if (s.specialTypeCount < 16) s.specialTypes[s.specialTypeCount++] = static_cast<int>(i);
+    } else if (def.behavior == EnemyBehavior::Lane) {
       if (s.laneTypeCount < 64) s.laneTypes[s.laneTypeCount++] = static_cast<int>(i);
       if (cheapest < 0 || layerHp(def) < layerHp(db.enemies[static_cast<size_t>(cheapest)])) {
         cheapest = static_cast<int>(i);
@@ -177,6 +179,11 @@ void stressSetup(World& w, StressState& s, const StressSpec& spec, const Content
   for (uint32_t i = 0; i < spec.hoverEnemies && s.hoverTypeCount > 0; ++i) {
     const int lane = static_cast<int>(i % w.planet->lanes.size());
     spawnEnemy(w, s.hoverTypes[i % s.hoverTypeCount], lane);
+  }
+  if (spec.hoverEnemies > 0) {  // one of each launcher / boss with the hover enemies
+    for (uint32_t i = 0; i < s.specialTypeCount; ++i) {
+      spawnEnemy(w, s.specialTypes[i], static_cast<int>(i % w.planet->lanes.size()));
+    }
   }
   while (w.enemies.count < spec.enemies && w.enemies.count < w.enemies.capacity) spawnLaneEnemy(w, s, true);
   while (w.projectiles.count < spec.projectiles && w.projectiles.count < w.projectiles.capacity) spawnShot(w, s);
