@@ -145,6 +145,10 @@ struct EnemyPlanetState {
   // count multiplier on its budget entries, fixed when a wave starts (Hive).
   float calm = 0.0f;
   float spawnMult = 1.0f;
+  // M4.6: centre distance from home (after the layout jitter; a Comet keeps it
+  // as it circles), and the HP of each Bastion moon (<= 0 = fallen).
+  float distance = 0.0f;
+  float moonHp[kMaxMoons] = {};
 };
 
 // M4.3: a wave's spawn entries as the run plays them (World::rolledSpawns).
@@ -259,6 +263,12 @@ struct World {
   // planets still live, or in endless after victory (systems/endless.h).
   uint32_t waveLoop = 0;
   bool endless = false;            // the player chose to continue after winning
+  // M4.6 Comet orbit clock: orbit seconds when the current (or last started)
+  // wave began, and that wave's spawnSeconds. Orbiting planets move only
+  // while a wave's spawn window runs, so where any later wave starts is known
+  // ahead (sectors.h orbitTime). Hashed with a sector.
+  float orbitClock = 0.0f;
+  float orbitSpan = 0.0f;
   float enemyToughness = 1.0f;     // derived from waveLoop (not hashed): damage taken is divided by it
 
   // --- economy and buildings ---

@@ -109,6 +109,8 @@ void initWorld(World& world, const SimConfig& config) {
   world.focus.reserve(kMaxFocusPoints);  // M2.11
   world.channel = 0.0f;
   world.rng.seed(config.seed);
+  world.orbitClock = 0.0f;  // M4.6
+  world.orbitSpan = 0.0f;
   initSector(world);  // M4.2: after the RNG is seeded (layout jitter draws from it)
   for (SiegeShell& shell : world.siegeShells) shell = SiegeShell();  // M4.4
   world.siegeShellsFired = 0;
@@ -230,6 +232,16 @@ uint64_t hashWorld(const World& world) {
     h.add(p.scoutedThrough);  // M4.3
     h.add(p.calm);  // M4.5
     h.add(p.spawnMult);
+    // M4.6: only planets with moons hash them, so older sectors keep their hashes.
+    if (world.content != nullptr && world.content->enemyPlanets[static_cast<size_t>(p.def)].moonCount > 0)
+      for (const float m : p.moonHp) h.add(m);
+  }
+  bool orbits = false;  // M4.6: the orbit clock matters (and is hashed) only with a Comet
+  for (uint32_t i = 0; i < world.enemyPlanetCount && world.content != nullptr; ++i)
+    orbits = orbits || world.content->enemyPlanets[static_cast<size_t>(world.enemyPlanets[i].def)].orbitSpeed != 0.0f;
+  if (orbits) {
+    h.add(world.orbitClock);
+    h.add(world.orbitSpan);
   }
   if (world.rolledFromTables) {  // M4.3: only runs with planet budgets, so other runs keep their hashes
     for (const SpawnDef& sp : world.rolledSpawns) {

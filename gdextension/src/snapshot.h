@@ -159,6 +159,14 @@ struct Snapshot {
   // whether the Veil hides its lane for the next wave (not scouted through it).
   float enemyPlanetSpawnMult[orbitfall::kMaxEnemyPlanets] = {};
   bool enemyPlanetHidden[orbitfall::kMaxEnemyPlanets] = {};
+  // M4.6 gimmicks, derived: the lane's bearing now (a Comet's turns), the
+  // Shipyard countdown (waves to its next big launch, -1 none) and whether the
+  // wave in flight carries it, and each moon's position.
+  float enemyPlanetLaneBearing[orbitfall::kMaxEnemyPlanets] = {};
+  int enemyPlanetBigLaunchIn[orbitfall::kMaxEnemyPlanets] = {};
+  bool enemyPlanetBigLaunchNow[orbitfall::kMaxEnemyPlanets] = {};
+  float enemyPlanetMoonX[orbitfall::kMaxEnemyPlanets][orbitfall::kMaxMoons] = {};
+  float enemyPlanetMoonY[orbitfall::kMaxEnemyPlanets][orbitfall::kMaxMoons] = {};
   float beamDimming = 1.0f;
   float sectorRadius = 0.0f;
   // --- M4.4 Siege Cannon and endless ---
@@ -242,6 +250,12 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
     s.enemyPlanets[i] = w.enemyPlanets[i];
     s.enemyPlanetSpawnMult[i] = orbitfall::planetSpawnMult(w, static_cast<int>(i));  // M4.5
     s.enemyPlanetHidden[i] = !w.endless && orbitfall::planetVeiled(w, static_cast<int>(i), nextWave);
+    const int index = static_cast<int>(i);  // M4.6
+    s.enemyPlanetLaneBearing[i] = orbitfall::laneBearing(w, w.enemyPlanets[i].lane);
+    s.enemyPlanetBigLaunchIn[i] = orbitfall::wavesToBigLaunch(w, index);
+    s.enemyPlanetBigLaunchNow[i] = orbitfall::bigLaunchLive(w, index);
+    for (int k = 0; k < orbitfall::kMaxMoons; ++k)
+      orbitfall::moonPosition(w, index, k, s.enemyPlanetMoonX[i][k], s.enemyPlanetMoonY[i][k]);
   }
   s.sectorRadius = orbitfall::sectorRadius(w);
   // M4.4

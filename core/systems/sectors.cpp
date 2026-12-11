@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "sim/mathx.h"
 #include "sim/world.h"
 #include "systems/buildings.h"
 #include "systems/endless.h"
@@ -28,6 +29,8 @@ void initSector(World& world) {
     p.hp = def.hp;
     p.shield = def.shield;
     p.alive = true;
+    p.distance = distance;  // M4.6
+    for (int k = 0; k < kMaxMoons; ++k) p.moonHp[k] = k < def.moonCount ? def.moonHp : 0.0f;
   }
   world.beamDimming = sectorDimming(world);
 }
@@ -61,11 +64,35 @@ float sectorRadius(const World& world) {
   return r;
 }
 
-float damageEnemyPlanet(World& world, uint32_t index, float amount) {
+float damageEnemyPlanet(World& world, uint32_t index, float amount, float fromX, float fromY) {
   if (index >= world.enemyPlanetCount || !(amount > 0.0f)) return 0.0f;
   EnemyPlanetState& p = world.enemyPlanets[index];
   if (!p.alive) return 0.0f;
   p.calm = 0.0f;  // M4.5 Garden: any hit pauses the regrow
+  if (livingMoons(world, static_cast<int>(index)) > 0) {  // M4.6 Bastion: moons first
+    const int moonCount = world.content->enemyPlanets[static_cast<size_t>(p.def)].moonCount;
+    int best = -1;
+    float bestD = 0.0f, bx = 0.0f, by = 0.0f;
+    for (int k = 0; k < moonCount; ++k) {
+      float mx = 0.0f, my = 0.0f;
+      if (!(p.moonHp[k] > 0.0f) || !moonPosition(world, static_cast<int>(index), k, mx, my)) continue;
+      const float d = (mx - fromX) * (mx - fromX) + (my - fromY) * (my - fromY);
+      if (best < 0 || d < bestD) {
+        best = k;
+        bestD = d;
+        bx = mx;
+        by = my;
+      }
+    }
+    const float taken = amount < p.moonHp[best] ? amount : p.moonHp[best];
+    p.moonHp[best] -= taken;
+    if (p.moonHp[best] <= 0.0f) {
+      p.moonHp[best] = 0.0f;
+      world.emit(EventType::EnemyMoonDestroyed, static_cast<int32_t>(index), best, bx, by,
+                 static_cast<float>(livingMoons(world, static_cast<int>(index))));
+    }
+    return taken;
+  }
   if (planetShelled(world, static_cast<int>(index)))  // M4.5 Forge: the shell takes the edge off every hit
     amount *= world.content->enemyPlanets[static_cast<size_t>(p.def)].shellMult;
   const float absorbed = amount < p.shield ? amount : p.shield;
@@ -175,6 +202,7 @@ bool planetRegrowing(const World& world, int index) {
 }
 
 void enemyPlanetGimmicks(World& world, float dt) {
+  if (world.enemyPlanetCount > 0) placeOrbiters(world);  // M4.6 Comet (every phase: cheap and idempotent)
   if (!world.running() || world.enemyPlanetCount == 0 || !(dt > 0.0f)) return;
   for (uint32_t i = 0; i < world.enemyPlanetCount; ++i) {
     EnemyPlanetState& p = world.enemyPlanets[i];
@@ -185,6 +213,120 @@ void enemyPlanetGimmicks(World& world, float dt) {
     p.hp += def.regrowPerSec * dt;
     if (p.hp > def.hp) p.hp = def.hp;
   }
+}
+
+}  // namespace orbitfall
+
+namespace orbitfall {
+
+float orbitTime(const World& world) {
+  if (world.phase == Phase::Wave) {
+    return world.orbitClock + (world.waveTime < world.orbitSpan ? world.waveTime : world.orbitSpan);
+  }
+  return world.orbitClock + world.orbitSpan;
+}
+
+float orbitTimeAtWave(const World& world, size_t index, uint32_t loopsAhead) {
+  if (world.waveSet == nullptr || world.waveSet->waves.empty()) return orbitTime(world);
+  const std::vector<WaveDef>& waves = world.waveSet->waves;
+  if (loopsAhead == 0 && world.phase == Phase::Wave && index == world.waveIndex) return world.orbitClock;
+  const size_t first = world.waveIndex + (world.phase == Phase::Wave ? 1u : 0u);
+  const size_t at = static_cast<size_t>(loopsAhead) * waves.size() + index;
+  float t = world.orbitClock + world.orbitSpan;
+  for (size_t q = first; q < at; ++q) t += waves[q % waves.size()].spawnSeconds;
+  return t;
+}
+
+void advanceOrbitClock(World& world, const WaveDef& wave) {
+  world.orbitClock += world.orbitSpan;
+  world.orbitSpan = wave.spawnSeconds;
+}
+
+float laneBearingAt(const World& world, int lane, float t) {
+  if (world.planet == nullptr || lane < 0 || lane >= static_cast<int>(world.planet->lanes.size())) return 0.0f;
+  const float fixed = world.planet->lanes[static_cast<size_t>(lane)].bearing;
+  const int owner = lanePlanet(world, lane);
+  if (owner == kNoIndex || world.content == nullptr) return fixed;
+  const EnemyPlanetState& p = world.enemyPlanets[owner];
+  const float speed = world.content->enemyPlanets[static_cast<size_t>(p.def)].orbitSpeed;
+  if (speed == 0.0f) return fixed;
+  if (!p.alive) return wrapTau(std::atan2(p.y, p.x));  // it stopped where it died
+  return wrapTau(fixed + speed * t);
+}
+
+bool laneMoves(const World& world, int lane) {
+  const int owner = lanePlanet(world, lane);
+  return owner != kNoIndex && world.content != nullptr &&
+         world.content->enemyPlanets[static_cast<size_t>(world.enemyPlanets[owner].def)].orbitSpeed != 0.0f;
+}
+
+void placeOrbiters(World& world) {
+  if (world.content == nullptr) return;
+  const float t = orbitTime(world);
+  for (uint32_t i = 0; i < world.enemyPlanetCount; ++i) {
+    EnemyPlanetState& p = world.enemyPlanets[i];
+    if (!p.alive || world.content->enemyPlanets[static_cast<size_t>(p.def)].orbitSpeed == 0.0f) continue;
+    const float b = laneBearingAt(world, p.lane, t);
+    p.x = std::cos(b) * p.distance;
+    p.y = std::sin(b) * p.distance;
+  }
+}
+
+int livingMoons(const World& world, int index) {
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return 0;
+  const EnemyPlanetState& p = world.enemyPlanets[index];
+  const int count = world.content->enemyPlanets[static_cast<size_t>(p.def)].moonCount;
+  int n = 0;
+  for (int k = 0; k < count && k < kMaxMoons; ++k) n += p.moonHp[k] > 0.0f ? 1 : 0;
+  return p.alive ? n : 0;
+}
+
+bool moonPosition(const World& world, int index, int moon, float& x, float& y) {
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return false;
+  const EnemyPlanetState& p = world.enemyPlanets[index];
+  const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(p.def)];
+  if (moon < 0 || moon >= def.moonCount) return false;
+  const float a = std::atan2(-p.y, -p.x) + kTau * static_cast<float>(moon) / static_cast<float>(def.moonCount);
+  x = p.x + std::cos(a) * def.moonOrbit;
+  y = p.y + std::sin(a) * def.moonOrbit;
+  return true;
+}
+
+float planetHitRadius(const World& world, int index) {
+  if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount) return 0.0f;
+  const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(world.enemyPlanets[index].def)];
+  return livingMoons(world, index) > 0 ? def.moonOrbit : def.radius;
+}
+
+namespace {
+bool waveHasBigLaunch(const World& world, size_t wave, int index) {
+  for (const SpawnDef& sp : world.waveSpawns(wave))
+    if (sp.bigLaunch && lanePlanet(world, sp.lane) == index) return true;
+  return false;
+}
+}  // namespace
+
+int wavesToBigLaunch(const World& world, int index) {
+  if (world.content == nullptr || world.waveSet == nullptr || index < 0 ||
+      static_cast<uint32_t>(index) >= world.enemyPlanetCount)
+    return -1;
+  const EnemyPlanetState& p = world.enemyPlanets[index];
+  if (!p.alive || world.content->enemyPlanets[static_cast<size_t>(p.def)].bigLaunch.empty()) return -1;
+  if (world.phase == Phase::Won || world.phase == Phase::Lost) return -1;
+  const size_t waves = world.waveSet->waves.size();
+  const size_t first = world.waveIndex + (world.phase == Phase::Wave ? 1u : 0u);
+  const bool loops = wavesLoop(world);
+  for (size_t k = 0; k < 2 * waves; ++k) {
+    if (first + k >= waves && !loops) break;
+    if (waveHasBigLaunch(world, (first + k) % waves, index)) return static_cast<int>(k);
+  }
+  return -1;
+}
+
+bool bigLaunchLive(const World& world, int index) {
+  return world.phase == Phase::Wave && world.waveSet != nullptr && world.waveIndex < world.waveCount() &&
+         index >= 0 && static_cast<uint32_t>(index) < world.enemyPlanetCount && world.enemyPlanets[index].alive &&
+         waveHasBigLaunch(world, world.waveIndex, index);
 }
 
 }  // namespace orbitfall

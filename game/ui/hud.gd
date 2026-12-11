@@ -246,15 +246,39 @@ func _refresh_map_card() -> void:
 	var c: Vector2 = map_overlay.world_to_screen(MapOverlay.planet_world(p))
 	var gap: float = map_overlay.disc_px(p) + 26.0
 	var card: Vector2 = map_card.get_combined_minimum_size()
-	var at: Vector2 = Vector2(c.x + gap if c.x < view.x * 0.5 else c.x - gap - card.x, c.y - card.y * 0.5)
-	at.x = clampf(at.x, 12.0, maxf(12.0, view.x - card.x - 12.0))
-	at.y = clampf(at.y, 150.0, maxf(150.0, view.y - card.y - 110.0))
-	# M4.3: the taller card must not hide home: then it goes above or below the planet.
+	# Beside it on the screen-centre side, else the far side, above, below or in a
+	# screen corner: the spot (clamped on screen) that hides the least of the
+	# planet (M4.6: and a Bastion's moons), then of home (M4.3: the card is tall),
+	# then of the other planets.
 	var home: Vector2 = map_overlay.world_to_screen(Vector2.ZERO)
-	if Rect2(at, card).intersects(Rect2(home - Vector2(60.0, 30.0), Vector2(120.0, 80.0))):  # disc and name
-		at.x = clampf(c.x - card.x * 0.5, 12.0, maxf(12.0, view.x - card.x - 12.0))
-		at.y = c.y - gap - card.y if c.y > home.y else c.y + gap
-		at.y = clampf(at.y, 150.0, maxf(150.0, view.y - card.y - 110.0))
+	var home_rect: Rect2 = Rect2(home - Vector2(60.0, 30.0), Vector2(120.0, 80.0))  # disc and name
+	var reach: float = gap + (40.0 if int(p.get("moon_count", 0)) > 0 else 0.0)
+	var planet_rect: Rect2 = Rect2(c - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
+	var others: Array[Rect2] = []
+	for q: Dictionary in map_overlay.planets:
+		if int(q.get("index", -1)) != index:
+			var qc: Vector2 = map_overlay.world_to_screen(MapOverlay.planet_world(q))
+			var qr: float = map_overlay.disc_px(q) + 20.0
+			others.append(Rect2(qc - Vector2(qr, qr), Vector2(qr, qr) * 2.0))
+	var near_x: float = c.x + gap if c.x < view.x * 0.5 else c.x - gap - card.x
+	var far_x: float = c.x - gap - card.x if c.x < view.x * 0.5 else c.x + gap
+	var spots: Array[Vector2] = [
+		Vector2(near_x, c.y - card.y * 0.5), Vector2(far_x, c.y - card.y * 0.5),
+		Vector2(c.x - card.x * 0.5, c.y - reach - card.y if c.y > home.y else c.y + reach),
+		Vector2(c.x - card.x * 0.5, c.y + reach if c.y > home.y else c.y - reach - card.y),
+		Vector2(0.0, 0.0), Vector2(view.x, 0.0), Vector2(0.0, view.y), Vector2(view.x, view.y)]
+	var at: Vector2 = Vector2.ZERO
+	var best: float = INF
+	for spot: Vector2 in spots:
+		var cand: Vector2 = Vector2(clampf(spot.x, 12.0, maxf(12.0, view.x - card.x - 12.0)),
+			clampf(spot.y, 150.0, maxf(150.0, view.y - card.y - 110.0)))
+		var rect: Rect2 = Rect2(cand, card)
+		var cost: float = rect.intersection(planet_rect).get_area() * 4.0 + rect.intersection(home_rect).get_area() * 2.0
+		for o: Rect2 in others:
+			cost += rect.intersection(o).get_area()
+		if cost < best - 0.5:
+			best = cost
+			at = cand
 	map_card.position = at
 
 
@@ -301,6 +325,23 @@ static func gimmick_lines(p: Dictionary, names: Dictionary) -> PackedStringArray
 		out.append("Regrows %d HP/s after %d s unhit%s" % [
 			roundi(float(p.get("regrow_per_sec", 0.0))), roundi(float(p.get("regrow_pause", 0.0))),
 			"  (regrowing)" if bool(p.get("regrowing", false)) else ""])
+	# M4.6 gimmicks: Shipyard countdown and its launch, Comet orbit, Bastion moons.
+	var big: String = MapOverlay.big_launch_text(p)
+	if int(p.get("big_launch_every", 0)) > 0:
+		var parts: PackedStringArray = PackedStringArray()
+		var ids: PackedStringArray = PackedStringArray(p.get("big_launch", PackedStringArray()))
+		var counts: PackedInt32Array = PackedInt32Array(p.get("big_launch_counts", PackedInt32Array()))
+		for i: int in ids.size():
+			parts.append("%d %s" % [counts[i] if i < counts.size() else 1, str(names.get(ids[i], ids[i]))])
+		out.append((big if big != "" else "Big launch") + ": " + ", ".join(parts))
+		out.append("  every %d waves, quiet between" % int(p.get("big_launch_every", 0)))
+	if float(p.get("orbit_speed", 0.0)) != 0.0:
+		out.append("Orbits home %.1f°/s while waves spawn: lane at %d°" % [
+			absf(rad_to_deg(float(p.get("orbit_speed", 0.0)))),
+			roundi(wrapf(rad_to_deg(float(p.get("lane_bearing", 0.0))), 0.0, 360.0))])
+	var moons: String = MapOverlay.moons_text(p)
+	if moons != "":
+		out.append(moons + (": shells hit a moon" if int(p.get("moons_alive", 0)) > 0 else ""))
 	var boss: String = str(p.get("boss", ""))
 	if boss != "":
 		out.append("Boss: " + str(names.get(boss, boss)))

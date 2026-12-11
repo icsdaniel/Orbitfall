@@ -11,6 +11,7 @@
 namespace orbitfall {
 
 struct World;
+struct WaveDef;
 
 // Lays out the wave set's sector (no-op without one): position on the lane's
 // bearing at distance +- a seeded jitter (drawn from world.rng), full HP and
@@ -35,7 +36,10 @@ float sectorRadius(const World& world);
 // b = def, x/y = position, value = reward). M4.4: the def's reward is paid and,
 // when it was the last living planet, the run is won (checkSectorVictory). Returns the damage taken (shield + HP); 0 for a
 // dead or unknown planet or a non-positive amount.
-float damageEnemyPlanet(World& world, uint32_t index, float amount);
+// M4.6 Bastion: while any of its moons lives the planet itself takes nothing:
+// the hit goes to the living moon nearest (fromX, fromY), where it landed
+// (home by default); a moon at 0 HP falls (EnemyMoonDestroyed).
+float damageEnemyPlanet(World& world, uint32_t index, float amount, float fromX = 0.0f, float fromY = 0.0f);
 
 }  // namespace orbitfall
 
@@ -86,5 +90,52 @@ bool planetRegrowing(const World& world, int index);
 // System: while a wave runs, every living planet counts its calm time and a
 // Garden regains HP once calm long enough.
 void enemyPlanetGimmicks(World& world, float dt);
+
+}  // namespace orbitfall
+
+namespace orbitfall {
+
+// --- M4.6 planet gimmicks ---
+
+// Comet orbit clock (World::orbitClock): orbit seconds right now (the spawn
+// window of the wave in flight runs it; between waves it rests where the next
+// wave starts).
+float orbitTime(const World& world);
+
+// Orbit seconds at which 0-based wave `index`, `loopsAhead` wave-set loops on,
+// starts: the clock plus the spawn windows of every wave before it (exact:
+// the same additions startWave makes). The wave in flight gives its own start.
+float orbitTimeAtWave(const World& world, size_t index, uint32_t loopsAhead);
+
+// Startwave hook: the wave that just ended its turn adds its spawn window to
+// the clock and `wave` opens the next one.
+void advanceOrbitClock(World& world, const WaveDef& wave);
+
+// World bearing of lane `lane` at orbit time `t`: its fixed bearing, or the
+// bearing of the Comet that owns it at that time (where it died, once dead).
+float laneBearingAt(const World& world, int lane, float t);
+// ... right now (what the spawner uses).
+inline float laneBearing(const World& world, int lane) { return laneBearingAt(world, lane, orbitTime(world)); }
+
+// True when lane `lane` belongs to an orbiting planet (its bearing changes).
+bool laneMoves(const World& world, int lane);
+
+// Puts every living orbiting planet where the orbit clock says (idempotent).
+void placeOrbiters(World& world);
+
+// Bastion: moons of planet `index` still standing (0 without moons).
+int livingMoons(const World& world, int index);
+// World position of moon `moon` of planet `index` (moon 0 faces home).
+bool moonPosition(const World& world, int index, int moon, float& x, float& y);
+// Distance from the planet's centre at which a Siege shell lands: the moon
+// orbit while a moon stands, else the planet's radius.
+float planetHitRadius(const World& world, int index);
+
+// Shipyard: waves from the next one to start until planet `index`'s next big
+// launch (0 = the next wave), read from the rolled spawns (so it never lies);
+// -1 without one in reach (no big launch, dead planet, or past the run's end).
+int wavesToBigLaunch(const World& world, int index);
+// True while the wave in flight carries planet `index`'s big launch.
+bool bigLaunchLive(const World& world, int index);
 
 }  // namespace orbitfall

@@ -23,6 +23,8 @@ inline constexpr float kMaxSlow = 0.9f;
 // M4.2: enemy planets per sector (World keeps them in a fixed array).
 inline constexpr int kMaxEnemyPlanets = 8;
 inline constexpr size_t kMaxSpawnTable = 16;  // M4.3: rows in an enemy planet's spawn table
+inline constexpr int kMaxMoons = 4;           // M4.6: moons per enemy planet (Bastion)
+inline constexpr size_t kMaxBigLaunch = 4;    // M4.6: rows in a Shipyard's big launch
 
 enum class Shape : uint8_t { Circle, Triangle, Square, Hexagon, Star, Diamond, Disc };
 // Support (M2.1): a building that neither shoots nor earns, e.g. an aura source.
@@ -403,6 +405,9 @@ struct SpawnDef {
   // this enemy planet (index into ContentDB::enemyPlanets, the lane's owner).
   // Rolled once per run (World::rolledSpawns); the spawner never sees it.
   int planet = kNoIndex;
+  // M4.6 Shipyard: a row of the lane owner's big launch that replaced its
+  // budget in this wave (rolledSpawns only; never scaled like a budget).
+  bool bigLaunch = false;
 };
 
 // M2.10: a volley of falling objects in a wave: `count` objects released
@@ -465,6 +470,31 @@ struct EnemyPlanetDef {
   // since it last took damage.
   float regrowPerSec = 0.0f;
   float regrowPause = 0.0f;
+  // --- M4.6 planet gimmicks (each optional, selected by its JSON block) ---
+  // Shipyard "bigLaunch": {"every": n, "spawns": [{"enemy": id, "count": c}]}:
+  // in every wave whose number is a multiple of n its budget entries are
+  // replaced by these units (rolled at run start like any budget, so the
+  // forecast shows them as soon as the wave is in reach). Its enemies are
+  // also favoured (after the spawn table's).
+  struct LaunchRow {
+    int enemy = kNoIndex;  // index into ContentDB::enemies
+    int count = 0;
+  };
+  int bigLaunchEvery = 0;  // 0 = no big launch
+  std::vector<LaunchRow> bigLaunch;
+  // Comet "orbit": {"degPerSecond": w}: it circles the home planet at its
+  // sector distance, starting on its lane's bearing, and its lane turns with
+  // it. It moves only while a wave's spawn window runs (World::orbitClock), so
+  // the bearing any future wave starts at is known (rad/s in memory).
+  float orbitSpeed = 0.0f;
+  // Bastion "moons": {"count": n, "hp": h, "orbitRadius": d, "radius": r}:
+  // n moons at d from its centre (moon 0 faces home, the rest evenly spaced);
+  // while any lives the planet takes no damage and every hit goes to the
+  // living moon nearest where it lands.
+  int moonCount = 0;
+  float moonHp = 0.0f;
+  float moonOrbit = 0.0f;
+  float moonRadius = 0.0f;
   VisualDef visual;
 };
 

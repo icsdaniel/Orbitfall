@@ -334,6 +334,7 @@ struct Loader {
   std::vector<std::vector<std::pair<std::string, float>>> pendingTables;  // M4.3: per enemy planet
   std::vector<std::string> enemyPlanetWhere;            // M4.2
   std::vector<std::string> pendingPlanetBoss;           // M4.5: per enemy planet, its boss id
+  std::vector<std::vector<std::pair<std::string, int>>> pendingBigLaunch;  // M4.6: per enemy planet
   std::vector<PendingWaveSet> pendingWaveSets;
   std::vector<std::string> buildingWhere;
 
@@ -1039,7 +1040,47 @@ struct Loader {
         ro.num("pauseSeconds", p.regrowPause, kNonNeg);
       }
     }
+    // --- M4.6 gimmicks (all optional) ---
+    std::vector<std::pair<std::string, int>> big;
+    if (o.has("bigLaunch")) {  // Shipyard
+      const Obj bo = o.object("bigLaunch");
+      if (bo.valid()) {
+        bo.integer("every", p.bigLaunchEvery, Range{1.0, false, 100.0});
+        if (const Value* list = bo.array("spawns")) {
+          if (list->array.empty()) bo.field_error("spawns", "must not be empty");
+          if (list->array.size() > kMaxBigLaunch)
+            bo.field_error("spawns", "at most " + std::to_string(kMaxBigLaunch) + " entries");
+          for (size_t i = 0; i < list->array.size(); ++i) {
+            const Obj e = bo.element("spawns", *list, i);
+            if (!e.valid()) continue;
+            std::pair<std::string, int> row;
+            e.str("enemy", row.first);
+            e.integer("count", row.second, Range{1.0, false, 64.0});
+            big.push_back(std::move(row));
+          }
+        }
+      }
+    }
+    if (o.has("orbit")) {  // Comet
+      const Obj oo = o.object("orbit");
+      if (oo.valid()) {
+        oo.angle("degPerSecond", p.orbitSpeed, Range{-30.0, false, 30.0});
+        if (p.orbitSpeed == 0.0f) oo.field_error("degPerSecond", "must not be 0 (leave the block out)");
+      }
+    }
+    if (o.has("moons")) {  // Bastion
+      const Obj mo = o.object("moons");
+      if (mo.valid()) {
+        mo.integer("count", p.moonCount, Range{1.0, false, static_cast<double>(kMaxMoons)});
+        mo.num("hp", p.moonHp, kPositive);
+        mo.num("orbitRadius", p.moonOrbit, kPositive);
+        mo.num("radius", p.moonRadius, kPositive);
+        if (p.moonOrbit > 0.0f && p.moonOrbit <= p.radius)
+          mo.field_error("orbitRadius", "must be beyond the planet's 'radius'");
+      }
+    }
     read_visual(o, p.visual, true);
+    pendingBigLaunch.push_back(std::move(big));
     pendingPlanetBoss.push_back(std::move(boss));
     pendingFavors.push_back(std::move(favors));
     pendingTables.push_back(std::move(table));
@@ -1244,8 +1285,10 @@ struct Loader {
       if (!pe.launchInto.empty()) {  // M4.5
         e.launchInto = db.enemy_index(pe.launchInto);
         if (e.launchInto == kNoIndex) err(pe.where, "'launches': 'enemy': unknown enemy id '" + pe.launchInto + "'");
-        else if (e.launchInto == static_cast<int>(i) || db.enemies[static_cast<size_t>(e.launchInto)].launchTotal > 0)
-          err(pe.where, "'launches': a child may not launch children itself");
+        else if (e.launchInto == static_cast<int>(i))
+          err(pe.where, "'launches': a unit may not launch itself");
+        else if (db.enemies[static_cast<size_t>(e.launchInto)].boss)
+          err(pe.where, "'launches': a unit may not launch a boss");
       } else if (e.launchTotal > 0) {
         err(pe.where, "'launches': missing field 'enemy'");
       }
@@ -1290,6 +1333,16 @@ struct Loader {
         bool isLayer = false;  // the bottom of a chain regrows into the layer above
         for (const EnemyDef& o : db.enemies) isLayer = isLayer || o.popsInto == static_cast<int>(i);
         if (!isLayer) err(where, "'regrow': a single-layer enemy that no chain pops into has nothing to regrow");
+      }
+      // M4.6: launches nest at most two levels (a Dreadnought launches
+      // Carriers, which launch drifters); the children's children may not launch.
+      if (e.launchInto != kNoIndex) {
+        const EnemyDef& child = db.enemies[static_cast<size_t>(e.launchInto)];
+        if (child.launchInto != kNoIndex && child.launchInto != static_cast<int>(i) &&
+            db.enemies[static_cast<size_t>(child.launchInto)].launchTotal > 0)
+          err(where, "'launches': launches nest at most two levels ('" + child.id + "' launches units that launch)");
+        else if (child.launchInto == static_cast<int>(i))
+          err(where, "'launches': '" + child.id + "' launches '" + e.id + "' back (it would never end)");
       }
       if (e.splitInto == kNoIndex) continue;
       // Every type reachable through splitInto and popsInto must never split back into i.
@@ -1341,6 +1394,17 @@ struct Loader {
           err(enemyPlanetWhere[i], "'boss': unknown enemy id '" + pendingPlanetBoss[i] + "'");
         else if (!db.enemies[static_cast<size_t>(ep.boss)].boss)
           err(enemyPlanetWhere[i], "'boss': enemy '" + pendingPlanetBoss[i] + "' has no 'boss' block");
+      }
+      for (const auto& row : pendingBigLaunch[i]) {  // M4.6 Shipyard
+        const int e = db.enemy_index(row.first);
+        if (e == kNoIndex) {
+          err(enemyPlanetWhere[i], "'bigLaunch': unknown enemy id '" + row.first + "'");
+          continue;
+        }
+        if (db.enemies[static_cast<size_t>(e)].boss)
+          err(enemyPlanetWhere[i], "'bigLaunch': '" + row.first + "' is a boss (send it with a boss entry)");
+        ep.bigLaunch.push_back({e, row.second});
+        if (std::find(ep.favors.begin(), ep.favors.end(), e) == ep.favors.end()) ep.favors.push_back(e);
       }
     }
 

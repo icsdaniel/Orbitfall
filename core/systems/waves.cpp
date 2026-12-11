@@ -30,6 +30,7 @@ bool startWave(World& world) {
   world.intermissionTime = 0.0f;
   world.lightMult = wave->lightMult;
   freezePlanetSpawnMults(world);  // M4.5 Hive: this wave's counts follow the HP it starts at
+  advanceOrbitClock(world, *wave);  // M4.6 Comet: this wave's spawn window runs the orbit
   for (uint16_t& n : world.spawned) n = 0;
   for (uint16_t& n : world.volleysSpawned) n = 0;  // M2.10
   world.emit(EventType::WaveStarted, static_cast<int32_t>(world.waveIndex), wave->wave, 0.0f, 0.0f,
@@ -103,6 +104,7 @@ void waveFlow(World& world, float /*dt*/) {
     world.intermissionTime = 0.0f;
     world.lightMult = world.waveSet->waves[world.waveIndex].lightMult;  // preview the next light level
   }
+  placeOrbiters(world);  // M4.6: a Comet rests where the next wave starts
 }
 
 WaveForecast forecastWave(const World& world, size_t index, bool exact, bool icons, bool ghosts,
@@ -123,13 +125,24 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
   const size_t scoutWave = index + static_cast<size_t>(loopsAhead) * world.waveSet->waves.size();
   // M4.5: the wave in flight keeps the Hive multiplier fixed at its start.
   const bool live = loopsAhead == 0 && world.phase == Phase::Wave && index == world.waveIndex;
+  // M4.6 Comet: an upcoming wave shows where its lane starts; the wave in
+  // flight shows where it points now and the turn left in its spawn window.
+  const float orbitStart = live ? orbitTime(world) : orbitTimeAtWave(world, index, loopsAhead);
+  const float sweepSeconds =
+      live ? wave.spawnSeconds - (world.waveTime < wave.spawnSeconds ? world.waveTime : wave.spawnSeconds)
+           : wave.spawnSeconds;
   for (const SpawnDef& spawn : world.waveSpawns(index)) {
     if (!laneOpen(world, spawn.lane)) continue;  // M4.2: its planet is destroyed
     const EnemyDef& def = world.content->enemies[static_cast<size_t>(spawn.enemy)];
     ForecastEntry e;
     e.lane = spawn.lane;
     e.source = lanePlanet(world, spawn.lane);  // M4.3
-    e.laneBearing = world.planet->lanes[static_cast<size_t>(spawn.lane)].bearing;
+    // M4.6 Comet: where its lane points when the wave starts, and how far it turns.
+    e.laneBearing = laneBearingAt(world, spawn.lane, orbitStart);
+    if (laneMoves(world, spawn.lane) && world.enemyPlanets[e.source].alive) {
+      e.laneSweep = world.content->enemyPlanets[static_cast<size_t>(world.enemyPlanets[e.source].def)].orbitSpeed *
+                    sweepSeconds;
+    }
     if (!world.endless && planetVeiled(world, e.source, scoutWave)) {
       // M4.5 Veil: one "?" entry for the whole lane, nothing about what comes.
       bool seen = false;
@@ -143,7 +156,8 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
     e.enemy = spawn.enemy;
     e.boss = def.boss;
     const int units = entryCount(world, spawn, loopsAhead, live);  // M4.4 loops, M4.5 Hive
-    e.count = exact || planetScouted(world, e.source, scoutWave) ? units : -1;
+    e.bigLaunch = spawn.bigLaunch;  // M4.6: fixed by data, so its count always shows
+    e.count = exact || spawn.bigLaunch || planetScouted(world, e.source, scoutWave) ? units : -1;
     e.shadowCaster = def.shadowCaster;
     e.drops = def.hasBomber ? def.bomber.bomb : kNoIndex;  // M2.10
     f.entries.push_back(e);
@@ -226,6 +240,7 @@ void rollWaveSpawns(World& world, uint32_t seed) {
   rng.seed(seed ^ 0x5CA77E12u);  // a stream of its own: world.rng is not drawn from
   int counts[kMaxSpawnTable];
   for (const WaveDef& wave : world.waveSet->waves) {
+    std::vector<int> launchedBy;  // M4.6: Shipyards whose big launch this wave already holds (run start only)
     for (const SpawnDef& spawn : wave.spawns) {
       if (spawn.planet == kNoIndex) {
         world.rolledSpawns.push_back(spawn);
@@ -233,6 +248,23 @@ void rollWaveSpawns(World& world, uint32_t seed) {
       }
       world.rolledFromTables = true;
       const EnemyPlanetDef& def = world.content->enemyPlanets[static_cast<size_t>(spawn.planet)];
+      // M4.6 Shipyard: every bigLaunchEvery-th wave its budgets give way to
+      // one big launch (fixed by data: nothing is drawn for it).
+      if (def.bigLaunchEvery > 0 && !def.bigLaunch.empty() && wave.wave % def.bigLaunchEvery == 0) {
+        bool done = false;
+        for (int q : launchedBy) done = done || q == spawn.planet;
+        if (done) continue;
+        launchedBy.push_back(spawn.planet);
+        for (const EnemyPlanetDef::LaunchRow& row : def.bigLaunch) {
+          SpawnDef big = spawn;
+          big.enemy = row.enemy;
+          big.count = row.count;
+          big.planet = kNoIndex;  // not a budget: never scaled like one
+          big.bigLaunch = true;
+          world.rolledSpawns.push_back(big);
+        }
+        continue;
+      }
       const size_t rows = def.spawnTable.size() < kMaxSpawnTable ? def.spawnTable.size() : kMaxSpawnTable;
       for (size_t j = 0; j < rows; ++j) counts[j] = 0;
       for (int u = 0; u < spawn.count; ++u) {

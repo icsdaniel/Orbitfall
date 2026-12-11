@@ -1,0 +1,17 @@
+{
+  "id": "comet",
+  "name": "Comet",
+  "hp": 280,
+  "shield": 0,
+  "dim": 0.85,
+  "reward": 150,
+  "radius": 110,
+  "orbit": { "degPerSecond": 1.2 },
+  "boss": "comet_herald",
+  "spawnTable": [
+    { "enemy": "dart", "weight": 55 },
+    { "enemy": "drifter_red", "weight": 25 },
+    { "enemy": "drifter_blue", "weight": 20 }
+  ],
+  "visual": { "shape": "circle", "color": "enemy_planet.comet" }
+}

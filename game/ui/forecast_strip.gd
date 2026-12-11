@@ -8,6 +8,8 @@ extends PanelContainer
 ## with a fall streak and the bearing it lands on; bombers that drop bombs get a dot.
 ## M4.5: a veiled planet's lane (entry "hidden") is one "?" icon with no bearing;
 ## a boss entry gets a gold crown over its star.
+## M4.6: a Shipyard's big launch has an orange "BIG" frame (and always its count);
+## a Comet's lane, which turns over the wave, gets a curved arrow by its bearing.
 
 
 ## One enemy group in a wave card: shape icon, count, lane bearing, caster mark.
@@ -34,6 +36,9 @@ class EntryIcon:
 	var veiled: bool = false
 	## M4.5: the entry is a planet's boss (crown over the icon).
 	var boss: bool = false
+	## M4.6: a Shipyard big launch (orange frame, "BIG"), and a Comet lane's turn (rad).
+	var big_launch: bool = false
+	var sweep: float = 0.0
 
 	func _init() -> void:
 		custom_minimum_size = Vector2(70.0, 56.0)
@@ -60,6 +65,10 @@ class EntryIcon:
 		if volley:  # M2.10: fall streak behind the icon
 			draw_line(centre + Vector2(-16.0, -14.0), centre, Color(color, 0.55), 4.0, true)
 		CodexPanel.draw_cued_shape(self, shape, centre, 12.0, color, traits & ~BatchRenderer.TRAIT_LAYERED)
+		if big_launch:  # M4.6: an orange frame and "BIG" over the icon
+			var orange: Color = Palette.named("big_launch")
+			draw_rect(Rect2(Vector2(2.0, 1.0), Vector2(size.x - 4.0, 36.0)), orange, false, 2.0)
+			draw_string(font, Vector2(size.x - 30.0, 12.0), "BIG", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, orange)
 		if boss:  # M4.5: a crown over the boss's star
 			ForecastStrip.draw_boss_crown(self, centre + Vector2(0.0, -15.0), 7.0)
 		if drops:  # M2.10: bomb dot under a bomber
@@ -78,6 +87,15 @@ class EntryIcon:
 		draw_colored_polygon(PackedVector2Array([
 			c - dir * 9.0, c - dir * 2.0 + dir.orthogonal() * 4.5,
 			c - dir * 2.0 - dir.orthogonal() * 4.5]), arrow)
+		if absf(sweep) > 0.001:  # M4.6 Comet: the lane turns this way over the wave
+			var a0: float = -PI * 0.5
+			var a1: float = a0 + (1.6 if sweep > 0.0 else -1.6)
+			draw_arc(c, 12.0, minf(a0, a1), maxf(a0, a1), 10, Palette.THREAT, 1.5, true)
+			var end: Vector2 = c + Vector2.from_angle(a1) * 12.0
+			var tangent: Vector2 = Vector2.from_angle(a1 + (PI * 0.5 if sweep > 0.0 else -PI * 0.5))
+			draw_colored_polygon(PackedVector2Array([end + tangent * 4.0,
+				end - tangent * 1.0 + tangent.orthogonal() * 3.0,
+				end - tangent * 1.0 - tangent.orthogonal() * 3.0]), Palette.THREAT)
 		if not compact:
 			draw_string(font, Vector2(30.0, 51.0),
 				"%d°" % roundi(wrapf(rad_to_deg(bearing), 0.0, 360.0)),
@@ -257,6 +275,8 @@ func _make_card(wave: Dictionary, is_next: bool, in_wave: bool, narrow: bool = f
 		var icon: EntryIcon = EntryIcon.new()
 		icon.veiled = bool(entry.get("hidden", false))  # M4.5 Veil
 		icon.boss = bool(entry.get("boss", false))
+		icon.big_launch = bool(entry.get("big_launch", false))  # M4.6
+		icon.sweep = float(entry.get("lane_sweep", 0.0))
 		icon.volley = bool(entry.get("volley", false))  # M2.10
 		icon.drops = int(entry.get("drops", -1)) >= 0
 		var def: Dictionary = (_find_def(_falling_defs, entry.get("falling")) if icon.volley

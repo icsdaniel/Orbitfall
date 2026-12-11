@@ -19,6 +19,7 @@
 #include "systems/drills.h"
 #include "systems/siege.h"
 #include "systems/enemies.h"
+#include "systems/sectors.h"
 #include "systems/sun.h"
 #include "systems/upgrades.h"
 
@@ -1000,12 +1001,12 @@ struct Bot {
     size_t best = 0, current = lanes;
     for (size_t l = 0; l < lanes; ++l) {
       if (load[l] > load[best]) best = l;
-      if (std::fabs(wrapPi(w.planet->lanes[l].bearing - target)) < 1.0f * kDeg) current = l;
+      if (std::fabs(wrapPi(laneBearing(w, static_cast<int>(l)) - target)) < 1.0f * kDeg) current = l;  // M4.6: Comet lanes turn
     }
     if (load[best] <= 0.0f) return;
     // Do not flip-flop: leave the current lane only for a clearly busier one.
     if (current < lanes && best != current && load[best] < 1.25f * load[current]) return;
-    target = wrapTau(w.planet->lanes[best].bearing);
+    target = wrapTau(laneBearing(w, static_cast<int>(best)));
   }
 
   // rotate-to-weak-point: with a precision tower built and a weak-point enemy

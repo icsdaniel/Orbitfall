@@ -5,6 +5,7 @@
 
 #include "sim/world.h"
 #include "systems/falling.h"
+#include "systems/sectors.h"
 #include "systems/systems.h"
 
 namespace orbitfall {
@@ -50,7 +51,7 @@ uint32_t spawnEnemy(World& world, int enemyType, int lane) {
   const float radius = def.hasHover ? def.hover.spawnRadius : db.rules.spawnRadius;
   const float jitter = def.hasHover ? def.hover.spawnJitter
                                     : (def.laneJitter >= 0.0f ? def.laneJitter : db.rules.spawnJitter);
-  float bearing = world.planet->lanes[static_cast<size_t>(lane)].bearing;
+  float bearing = laneBearing(world, lane);  // M4.6: a Comet's lane turns with it
   if (jitter > 0.0f) bearing += world.rng.range(-jitter, jitter);
 
   const uint32_t i = world.enemies.add();

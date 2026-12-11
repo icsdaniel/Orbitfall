@@ -1,0 +1,7 @@
+{
+  "id": "dreadnought", "behavior": "lane", "layers": 1, "hp": 160,
+  "speed": 10, "size": 40, "landDamage": 20, "bounty": 30,
+  "traits": [], "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
+  "launches": { "enemy": "carrier", "count": 1, "every": 10, "total": 2 },
+  "shape": "hexagon", "visual": { "color": "enemy.dreadnought" }
+}

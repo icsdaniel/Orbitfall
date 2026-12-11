@@ -1,0 +1,8 @@
+{
+  "id": "shipyard_flagship", "behavior": "lane", "layers": 1, "hp": 320,
+  "speed": 12, "size": 36, "landDamage": 30, "bounty": 60,
+  "traits": [], "shadowCaster": true, "hpBar": true, "hpBarSegments": 10, "popsInto": null,
+  "boss": { "name": "Shipyard Flagship" },
+  "launches": { "enemy": "carrier", "count": 1, "every": 8, "total": 4 },
+  "shape": "star", "visual": { "color": "enemy_planet.shipyard" }
+}

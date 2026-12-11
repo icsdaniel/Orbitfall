@@ -50,7 +50,8 @@ const char* const kEventNames[] = {
     "WeakPointHit",  // M2.4
     "EnemyPlanetDestroyed",  // M4.2
     "EnemyPlanetScouted",    // M4.3
-    "ChildrenLaunched"};     // M4.5
+    "ChildrenLaunched",      // M4.5
+    "EnemyMoonDestroyed"};   // M4.6
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -1025,6 +1026,39 @@ TypedArray<Dictionary> SimServer::get_enemy_planets() const {
     d["regrow_pause"] = def.regrowPause;
     d["regrowing"] = p.alive && def.regrowPerSec > 0.0f && p.hp < def.hp && p.calm >= def.regrowPause;
     d["boss"] = def.boss >= 0 ? to_gd(content_.enemies[static_cast<size_t>(def.boss)].id) : String();
+    // M4.6 gimmicks. Shipyard: its big launch, every N waves, and the countdown
+    // (waves from the next one to start, -1 none; big_launch_now while one flies).
+    d["big_launch_every"] = static_cast<int64_t>(def.bigLaunchEvery);
+    PackedStringArray big;
+    PackedInt32Array bigCounts;
+    for (const orbitfall::EnemyPlanetDef::LaunchRow& row : def.bigLaunch) {
+      big.push_back(to_gd(content_.enemies[static_cast<size_t>(row.enemy)].id));
+      bigCounts.push_back(row.count);
+    }
+    d["big_launch"] = big;
+    d["big_launch_counts"] = bigCounts;
+    d["big_launch_in"] = static_cast<int64_t>(s.enemyPlanetBigLaunchIn[i]);
+    d["big_launch_now"] = s.enemyPlanetBigLaunchNow[i];
+    // Comet: it circles home at orbit_distance (rad/s while a wave spawns); lane_bearing is its lane now.
+    d["orbit_speed"] = def.orbitSpeed;
+    d["orbit_distance"] = p.distance;
+    d["lane_bearing"] = s.enemyPlanetLaneBearing[i];
+    // Bastion: its moons ({pos, radius, hp, hp_max, alive}), standing first.
+    Array moons;
+    int standing = 0;
+    for (int k = 0; k < def.moonCount && k < orbitfall::kMaxMoons; ++k) {
+      Dictionary m;
+      m["pos"] = Vector2(s.enemyPlanetMoonX[i][k], s.enemyPlanetMoonY[i][k]);
+      m["radius"] = def.moonRadius;
+      m["hp"] = p.moonHp[k];
+      m["hp_max"] = def.moonHp;
+      m["alive"] = p.alive && p.moonHp[k] > 0.0f;
+      standing += p.alive && p.moonHp[k] > 0.0f ? 1 : 0;
+      moons.push_back(m);
+    }
+    d["moons"] = moons;
+    d["moon_count"] = static_cast<int64_t>(def.moonCount);
+    d["moons_alive"] = static_cast<int64_t>(standing);
     out.push_back(d);
   }
   return out;
@@ -1503,6 +1537,8 @@ Dictionary forecast_to_dict(const orbitfall::WaveForecast& f) {
     entry["drops"] = e.drops;
     entry["hidden"] = e.hidden;  // M4.5 Veil: a whole lane shown as "?" (enemy -1, count -1, no bearing)
     entry["boss"] = e.boss;
+    entry["big_launch"] = e.bigLaunch;    // M4.6 Shipyard: a big launch (its count always shown)
+    entry["lane_sweep"] = e.laneSweep;    // M4.6 Comet: how far its lane turns over the wave (rad)
     entries.push_back(entry);
   }
   d["entries"] = entries;
