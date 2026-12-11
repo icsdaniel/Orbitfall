@@ -123,7 +123,7 @@ TEST_CASE("M4.2 m4_sector: two enemy planets on the medium planet's two lanes") 
 TEST_CASE("M4.2 loader rejects broken enemy planets and sectors") {
   CHECK(anyContains(errorsWith("enemy_planets/forge.json", "\"dim\": 0.85", "\"dim\": 0"), "forge.json", "dim"));
   CHECK(anyContains(errorsWith("enemy_planets/forge.json", "\"dim\": 0.85", "\"dim\": 1.5"), "forge.json", "dim"));
-  CHECK(anyContains(errorsWith("enemy_planets/forge.json", "\"brick\"", "\"nobody\""), "forge.json", "favors"));
+  CHECK(anyContains(errorsWith("enemy_planets/forge.json", "\"brick\"", "\"nobody\""), "forge.json", "spawnTable"));  // M4.3: favours come from the table
   CHECK(anyContains(errorsWith("waves/m4_sector.json", "\"planet\": \"forge\"", "\"planet\": \"nowhere\""),
                     "m4_sector.json", "unknown enemy planet"));
   CHECK(anyContains(errorsWith("waves/m4_sector.json", "\"planet\": \"hive\", \"lane\": \"B\"",

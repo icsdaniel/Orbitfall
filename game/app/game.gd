@@ -64,6 +64,7 @@ var _aim_rules: Dictionary = {}
 var _build_aim: float = 0.0
 var _select_arg: int = -1
 var _map_select_arg: int = -1
+var _map_scout: bool = false
 var _debug_arg: bool = false
 var _end_arg: String = ""
 var _screenshot_path: String = ""
@@ -111,6 +112,8 @@ func _ready() -> void:
 	bands.snap_to(start_bands.get(start_band, BandController.Band.SURFACE))
 	if _map_select_arg >= 0:
 		hud.map_overlay.selected_index = _map_select_arg
+		if _map_scout and sim.has_method(&"scout_enemy_planet"):  # M4.3 screenshots
+			sim.scout_enemy_planet(_map_select_arg)
 	if _start_band != "":
 		bands.auto_switch = false  # screenshots and bots ask for a fixed view
 	if _demo:
@@ -802,6 +805,8 @@ func _parse_args() -> void:
 			_start_band = arg.get_slice("=", 1)
 		elif arg.begins_with("--map-select="):
 			_map_select_arg = arg.get_slice("=", 1).to_int()
+		elif arg == "--map-scout":  # M4.3: scout the --map-select planet at start
+			_map_scout = true
 		elif arg.begins_with("--select="):
 			_select_arg = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--play="):

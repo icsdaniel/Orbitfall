@@ -265,6 +265,10 @@ class SimServer : public Node {
   // Debug command: damages enemy planet `index` (shield first, then HP);
   // EnemyPlanetDestroyed {a: index, b: def, x/y} when it dies.
   void debug_damage_enemy_planet(int64_t index, float amount);
+  // M4.3: queues ScoutEnemyPlanet (rules.scoutCost stardust; counts of the
+  // planet's next rules.scoutWaves waves show in the forecast); {cost, waves}.
+  void scout_enemy_planet(int64_t index);
+  Dictionary get_scout_rules() const;
   // --- M4.2 enemy planets (end) ---
 
   // --- extras (not in CONTRACT.md) ---

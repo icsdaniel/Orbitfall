@@ -34,6 +34,10 @@ var view_button: Button
 var map_overlay: MapOverlay
 var map_card: PanelContainer
 var _map_card_text: Label
+## M4.3: the card's threat timeline (next 3 waves of the planet) and Scout button.
+var map_timeline: PlanetTimeline
+var scout_button: Button
+var _enemy_defs: Array[Dictionary] = []
 var _enemy_names: Dictionary[String, String] = {}
 var debug_button: Button
 ## M2.3: enemy codex and trait legend, one tap away.
@@ -146,10 +150,23 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	map_card = UiKit.panel()  # M4.1
 	map_card.name = "MapCard"
 	map_card.visible = false
+	var card_box: VBoxContainer = VBoxContainer.new()
+	card_box.add_theme_constant_override(&"separation", 6)
+	map_card.add_child(card_box)
 	_map_card_text = UiKit.label("", 20)
-	map_card.add_child(_map_card_text)
+	card_box.add_child(_map_card_text)
+	map_timeline = PlanetTimeline.new()  # M4.3
+	map_timeline.name = "Timeline"
+	card_box.add_child(map_timeline)
+	scout_button = UiKit.button("SCOUT", Vector2(220.0, 52.0), Color(0.20, 0.30, 0.44))
+	scout_button.name = "Scout"
+	scout_button.add_theme_font_size_override(&"font_size", 20)
+	scout_button.pressed.connect(_on_scout_pressed)
+	card_box.add_child(scout_button)
 	_pin(map_card, 0.0, 0.0, Vector2.ZERO, Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END)
-	for def: Dictionary in sim.get_enemy_defs():
+	_enemy_defs = sim.get_enemy_defs()
+	map_overlay.enemy_defs = _enemy_defs
+	for def: Dictionary in _enemy_defs:
 		_enemy_names[str(def.get("id", ""))] = str(def.get("name", def.get("id", "")))
 
 	codex = CodexPanel.new()
@@ -216,6 +233,9 @@ func _refresh_map_card() -> void:
 	if p.is_empty():
 		return
 	_set_text(_map_card_text, map_card_text(p))
+	var index: int = int(p.get("index", -1))
+	map_timeline.set_data(map_overlay.forecast, index, int(sim.get_phase()) == PHASE_WAVE, _enemy_defs)
+	_refresh_scout_button(p)
 	# Beside the planet, on the screen-centre side, clear of the top bar and buttons.
 	var view: Vector2 = root.size
 	var c: Vector2 = map_overlay.world_to_screen(MapOverlay.planet_world(p))
@@ -224,18 +244,25 @@ func _refresh_map_card() -> void:
 	var at: Vector2 = Vector2(c.x + gap if c.x < view.x * 0.5 else c.x - gap - card.x, c.y - card.y * 0.5)
 	at.x = clampf(at.x, 12.0, maxf(12.0, view.x - card.x - 12.0))
 	at.y = clampf(at.y, 150.0, maxf(150.0, view.y - card.y - 110.0))
+	# M4.3: the taller card must not hide home: then it goes above or below the planet.
+	var home: Vector2 = map_overlay.world_to_screen(Vector2.ZERO)
+	if Rect2(at, card).intersects(Rect2(home - Vector2(60.0, 30.0), Vector2(120.0, 80.0))):  # disc and name
+		at.x = clampf(c.x - card.x * 0.5, 12.0, maxf(12.0, view.x - card.x - 12.0))
+		at.y = c.y - gap - card.y if c.y > home.y else c.y + gap
+		at.y = clampf(at.y, 150.0, maxf(150.0, view.y - card.y - 110.0))
 	map_card.position = at
 
 
 func map_card_text(p: Dictionary) -> String:
 	var alive: bool = bool(p.get("alive", true))
 	var lines: PackedStringArray = PackedStringArray([
-		str(p.get("name", "?")) + ("" if alive else "  (destroyed)"),
-		"HP %d / %d" % [ceili(float(p.get("hp", 0.0))), roundi(float(p.get("hp_max", 0.0)))],
-	])
+		str(p.get("name", "?")) + ("" if alive else "  (destroyed)")])
+	# M4.3: HP and shield share a line (room for the timeline).
+	var hp: String = "HP %d / %d" % [ceili(float(p.get("hp", 0.0))), roundi(float(p.get("hp_max", 0.0)))]
 	if float(p.get("shield_max", 0.0)) > 0.0:
-		lines.append("Shield %d / %d" % [
-			ceili(float(p.get("shield", 0.0))), roundi(float(p.get("shield_max", 0.0)))])
+		hp += "   Shield %d / %d" % [
+			ceili(float(p.get("shield", 0.0))), roundi(float(p.get("shield_max", 0.0)))]
+	lines.append(hp)
 	lines.append("Sun ×%.2f while alive" % float(p.get("dim", 1.0)) if alive else "Light restored")
 	var favored: PackedStringArray = PackedStringArray()
 	for id: String in PackedStringArray(p.get("favored", PackedStringArray())):
@@ -245,7 +272,34 @@ func map_card_text(p: Dictionary) -> String:
 	return "\n".join(lines)
 
 
+## M4.3: "SCOUT (30)" while it would reveal more; the window once scouted.
+func _refresh_scout_button(p: Dictionary) -> void:
+	var can: bool = sim.has_method(&"scout_enemy_planet") and bool(p.get("alive", true))
+	scout_button.visible = can
+	if not can:
+		return
+	var rules: Dictionary = sim.get_scout_rules()
+	var cost: int = roundi(float(rules.get("cost", 0.0)))
+	var through: int = int(p.get("scouted_through", -1))  # 0-based wave index
+	var next: int = int(sim.get_wave_index()) + (1 if int(sim.get_phase()) == PHASE_WAVE else 0)
+	var window_end: int = mini(next + int(rules.get("waves", 0)) - 1, int(sim.get_wave_count()) - 1)
+	var text: String = "SCOUT  (%d)" % cost
+	scout_button.disabled = through >= window_end or float(sim.get_stardust()) < float(cost) \
+			or int(sim.get_phase()) > PHASE_WAVE
+	if through >= window_end:
+		text = "Scouted to W%d" % (through + 1)
+	if scout_button.text != text:
+		scout_button.text = text
+
+
+func _on_scout_pressed() -> void:
+	var index: int = map_overlay.selected_index
+	if index >= 0 and sim.has_method(&"scout_enemy_planet"):
+		sim.scout_enemy_planet(index)  # the forecast picks it up on its next refresh
+
+
 func show_forecast(data: Array[Dictionary]) -> void:
+	forecast.set_sources(MapOverlay.fetch_planets(sim))  # M4.3: the planet each entry comes from
 	forecast.show_forecast(data, sim != null and int(sim.get_phase()) == PHASE_WAVE)
 
 

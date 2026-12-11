@@ -28,9 +28,10 @@ inline float spawnTime(const WaveDef& wave, int count, int k) {
 
 struct ForecastEntry {
   int lane = kNoIndex;       // lane index on the planet (kNoIndex for a volley)
+  int source = kNoIndex;     // M4.3: index into World::enemyPlanets that sends it (kNoIndex: none)
   float laneBearing = 0.0f;  // rad, world angle the lane (or volley) comes in from
   int enemy = kNoIndex;      // index into ContentDB::enemies (kNoIndex for a volley)
-  int count = 0;             // -1 when this wave is not shown exactly
+  int count = 0;             // -1 when this wave is not shown exactly (and its planet is not scouted)
   bool shadowCaster = false;
   // M2.10: a volley of falling objects has falling >= 0 (index into
   // ContentDB::falling) and its bearing spread; an enemy that drops falling
@@ -51,6 +52,11 @@ struct WaveForecast {
   std::vector<float> eclipserGhostArcs;
 };
 
+// The forecast of wave `index` (0-based): its spawns (from World::rolledSpawns)
+// on open lanes and its volleys when `icons`; counts when `exact` or, per entry,
+// when its planet is scouted through that wave (M4.3); ghost arcs when `ghosts`.
+WaveForecast forecastWave(const World& world, size_t index, bool exact, bool icons, bool ghosts);
+
 // Up to `count` upcoming waves: from the next wave in an intermission, from
 // the one after the current wave during a wave. Reads the same WaveDef data as
 // the spawner. How far ahead waves are exact / icons comes from the first
@@ -59,6 +65,17 @@ std::vector<WaveForecast> forecast(const World& world, int count);
 
 // M2.10: one forecast entry per volley of `wave` (count -1 unless `exact`).
 void appendVolleyEntries(const WaveDef& wave, bool exact, std::vector<ForecastEntry>& out);
+
+// --- M4.3 weighted spawn tables ---
+
+// Draws one unit from `def`'s spawn table: the index of the table row,
+// chosen with probability weight / total weight. -1 for an empty table.
+int rollSpawnTable(const EnemyPlanetDef& def, Rng& rng);
+
+// Fills World::rolledSpawns for the run's wave set: authored entries copied,
+// each "fromPlanet" budget rolled unit by unit from its planet's table with a
+// stream seeded from `seed` (so world.rng and every older run are untouched).
+void rollWaveSpawns(World& world, uint32_t seed);
 
 // --- replay ---
 

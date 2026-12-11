@@ -1180,10 +1180,14 @@ func get_forecast(count: int) -> Array[Dictionary]:
 			var spawns: Array = wave["spawns"]
 			for spawn: Dictionary in spawns:
 				var def: Dictionary = _enemies[int(spawn["enemy"])]
+				var source: int = _lanes.keys().find(str(spawn.get("lane", "")))  # M4.3
+				if source >= _sector.size():
+					source = -1
+				var shown: bool = exact or (source >= 0 and int(_sector[source]["scouted_through"]) >= w)
 				entries.append({
 					"lane_bearing": spawn["bearing"], "enemy": spawn["enemy"],
-					"count": int(spawn["count"]) if exact else -1,
-					"shadow_caster": def["shadow_caster"],
+					"count": int(spawn["count"]) if shown else -1,
+					"shadow_caster": def["shadow_caster"], "source": source,
 				})
 				entries[-1]["falling"] = -1  # M2.10
 				entries[-1]["volley"] = false
@@ -1635,8 +1639,30 @@ func _reset_sector() -> void:
 			"radius": spec["radius"], "hp": spec["hp"], "hp_max": spec["hp"],
 			"shield": spec["shield"], "shield_max": spec["shield"], "alive": true, "lane": i,
 			"dim": 0.85, "color_key": spec["color_key"],
-			"favored": PackedStringArray(spec["favored"]),
+			"favored": PackedStringArray(spec["favored"]), "scouted_through": -1,
 		})
+
+
+## M4.3: scouting costs scout_cost and shows the counts of the planet's next
+## scout_waves waves (as the real SimServer's ScoutEnemyPlanet command).
+var scout_cost: float = 30.0
+var scout_waves: int = 3
+
+
+func get_scout_rules() -> Dictionary:
+	return {"cost": scout_cost, "waves": scout_waves}
+
+
+func scout_enemy_planet(index: int) -> void:
+	_record(&"scout_enemy_planet", [index])
+	if index < 0 or index >= _sector.size() or not bool(_sector[index]["alive"]) or _stardust < scout_cost:
+		return
+	var next: int = _wave_index + (1 if _phase == PHASE_WAVE else 0)
+	var through: int = next + scout_waves - 1
+	if int(_sector[index]["scouted_through"]) >= through:
+		return
+	_stardust -= scout_cost
+	_sector[index]["scouted_through"] = through
 
 
 # ---------------------------------------------------------------- fake sim
@@ -2468,6 +2494,8 @@ func _parse_waves(wave_set: Dictionary, errors: PackedStringArray) -> void:
 		var spawns: Array[Dictionary] = []
 		var raw_spawns: Array = w.get("spawns", [])
 		for sp: Dictionary in raw_spawns:
+			if bool(sp.get("fromPlanet", false)):  # M4.3: the mock does not roll planet budgets
+				continue
 			var enemy_id: String = str(sp.get("enemy", ""))
 			if not enemy_ids.has(enemy_id):
 				errors.append("mock: unknown enemy '%s'" % enemy_id)

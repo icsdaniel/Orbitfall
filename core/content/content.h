@@ -22,6 +22,7 @@ inline constexpr float kMaxAimOffsetDeg = 60.0f;
 inline constexpr float kMaxSlow = 0.9f;
 // M4.2: enemy planets per sector (World keeps them in a fixed array).
 inline constexpr int kMaxEnemyPlanets = 8;
+inline constexpr size_t kMaxSpawnTable = 16;  // M4.3: rows in an enemy planet's spawn table
 
 enum class Shape : uint8_t { Circle, Triangle, Square, Hexagon, Star, Diamond, Disc };
 // Support (M2.1): a building that neither shoots nor earns, e.g. an aura source.
@@ -371,8 +372,12 @@ struct EnemyDef {
 
 struct SpawnDef {
   int lane = kNoIndex;   // index into the wave set's planet lanes
-  int enemy = kNoIndex;  // index into ContentDB::enemies
+  int enemy = kNoIndex;  // index into ContentDB::enemies (kNoIndex for a planet budget)
   int count = 0;
+  // M4.3 "fromPlanet": a budget of `count` units filled from the spawn table of
+  // this enemy planet (index into ContentDB::enemyPlanets, the lane's owner).
+  // Rolled once per run (World::rolledSpawns); the spawner never sees it.
+  int planet = kNoIndex;
 };
 
 // M2.10: a volley of falling objects in a wave: `count` objects released
@@ -409,7 +414,13 @@ struct EnemyPlanetDef {
   float shield = 0.0f;   // absorbed before HP; never regenerates (M4.2)
   float dim = 1.0f;      // beam multiplier while alive, (0, 1]
   float radius = 0.0f;   // world units; also its shadow disc
-  std::vector<int> favors;  // enemy indices it favours (Sector view icons, M4.3 weights)
+  std::vector<int> favors;  // enemy indices it favours (Map view icons); from spawnTable when it has one
+  // M4.3 weighted spawn table: a "fromPlanet" budget draws each unit from it.
+  struct SpawnWeight {
+    int enemy = kNoIndex;  // index into ContentDB::enemies
+    float weight = 0.0f;   // > 0
+  };
+  std::vector<SpawnWeight> spawnTable;
   VisualDef visual;
 };
 
@@ -504,6 +515,13 @@ struct RulesDef {  // content/rules.json: global tunables
   bool weakPointPrecisionOnly = true;
   // M4.2: the product of the living enemy planets' dim factors never goes below this.
   float beamDimFloor = 0.2f;
+  // M4.3 scouting an enemy planet: costs scoutCost stardust and shows the
+  // counts of its next scoutWaves waves (from the next one) in the forecast.
+  float scoutCost = 30.0f;
+  // M4.3: spawn table entries with at least this share of the weight are the
+  // planet's favoured enemies (Map view icons).
+  float favorShare = 0.25f;
+  int scoutWaves = 3;
 };
 
 struct ContentDB {
