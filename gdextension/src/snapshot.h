@@ -177,6 +177,7 @@ struct Snapshot {
   std::vector<float> siegeShells;  // x, y, vx, vy per shell in flight
   uint32_t waveLoop = 0;
   bool endless = false;
+  orbitfall::WeaponState weapon;  // M5.1
 };
 
 namespace detail {
@@ -275,6 +276,7 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   }
   s.waveLoop = w.waveLoop;
   s.endless = w.endless;
+  s.weapon = w.weapon;  // M5.1
   s.incomePerSecond = w.incomePerSecond;
   // M2.7
   s.drillIncomePerSecond = w.drillIncomePerSecond;

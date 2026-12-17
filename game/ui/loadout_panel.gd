@@ -1,0 +1,249 @@
+class_name LoadoutPanel
+extends ColorRect
+## M5.1 pre-run loadout: one row of option cards per section (M5.1: the
+## weapon; M5.4 adds the planet ability as a second section), then LAUNCH.
+## Touch / click: tap a card to select it, LAUNCH (or a second tap on the
+## selected card of the last section) to confirm. Keyboard: 1-9 or Left / Right
+## select in the active section, Up / Down (or Tab) change section, Enter /
+## Space confirms. Every card shows its whole text (no hover-only info).
+## Built in code; Game opens it after the planet picker and after Restart.
+
+signal confirmed(choices: Dictionary)  # section key -> chosen option id
+
+const CARD_SIZE: Vector2 = Vector2(320.0, 330.0)
+const SELECTED_BORDER: Color = Color(1.0, 0.86, 0.45)
+
+var _box: VBoxContainer
+var _launch: Button
+## Sections in order: {key, title, options: Array[Dictionary], cards: Array[Button], selected}.
+var _sections: Array[Dictionary] = []
+var _active: int = 0
+
+
+func _init() -> void:
+	name = "LoadoutPanel"
+	color = Color(0.0, 0.0, 0.03, 0.78)
+	visible = false
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var centre: CenterContainer = CenterContainer.new()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(centre)
+	_box = VBoxContainer.new()
+	_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_box.add_theme_constant_override(&"separation", 14)
+	centre.add_child(_box)
+	var title: Label = UiKit.label("Loadout", 40)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_box.add_child(title)
+	_launch = UiKit.button("LAUNCH", Vector2(300.0, 80.0), Color(0.14, 0.46, 0.26))
+	_launch.name = "Launch"
+	_launch.add_theme_font_size_override(&"font_size", 30)
+	_launch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_launch.pressed.connect(confirm)
+	_box.add_child(_launch)
+
+
+## Removes every section (before rebuilding for a new run).
+func clear() -> void:
+	for section: Dictionary in _sections:
+		(section["row"] as Node).queue_free()
+	_sections = []
+	_active = 0
+
+
+## Adds a section of option cards. Each option: {id, name, lines: PackedStringArray,
+## color: Color}. `current` (an id) is preselected, else the first option.
+func add_section(key: String, title: String, options: Array[Dictionary], current: String = "") -> void:
+	var row: VBoxContainer = VBoxContainer.new()
+	row.name = "Section_%s" % key
+	row.add_theme_constant_override(&"separation", 8)
+	var head: Label = UiKit.label(title, 26, Palette.TEXT_DIM)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(head)
+	var cards_row: HBoxContainer = HBoxContainer.new()
+	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cards_row.add_theme_constant_override(&"separation", 18)
+	row.add_child(cards_row)
+	_box.add_child(row)
+	_box.move_child(row, _launch.get_index())
+	var section: Dictionary = {"key": key, "title": title, "options": options, "cards": [], "selected": 0,
+		"row": row, "head": head}
+	var index: int = _sections.size()
+	var cards: Array[Button] = []
+	for i: int in options.size():
+		var card: Button = _make_card(index, i, options[i])
+		cards_row.add_child(card)
+		cards.append(card)
+	section["cards"] = cards
+	_sections.append(section)
+	var pick: int = 0
+	for i: int in options.size():
+		if str(options[i].get("id", "")) == current:
+			pick = i
+	select(index, pick)
+
+
+func open() -> void:
+	_active = 0
+	_restyle()
+	visible = true
+
+
+func close() -> void:
+	visible = false
+
+
+func section_count() -> int:
+	return _sections.size()
+
+
+func card(section: int, index: int) -> Button:
+	var cards: Array[Button] = _sections[section]["cards"]
+	return cards[index]
+
+
+func launch_button() -> Button:
+	return _launch
+
+
+func selected_id(key: String) -> String:
+	for section: Dictionary in _sections:
+		if str(section["key"]) == key:
+			var options: Array[Dictionary] = section["options"]
+			var i: int = int(section["selected"])
+			return str(options[i].get("id", "")) if i >= 0 and i < options.size() else ""
+	return ""
+
+
+func select(section: int, index: int) -> void:
+	if section < 0 or section >= _sections.size():
+		return
+	var options: Array[Dictionary] = _sections[section]["options"]
+	if index < 0 or index >= options.size():
+		return
+	_sections[section]["selected"] = index
+	_active = section
+	_restyle()
+
+
+## Emits the chosen ids and closes.
+func confirm() -> void:
+	if not visible:
+		return
+	var choices: Dictionary = {}
+	for section: Dictionary in _sections:
+		choices[str(section["key"])] = selected_id(str(section["key"]))
+	close()
+	confirmed.emit(choices)
+
+
+## Option cards for SimServer.get_weapon_defs(): name, aim and stats as text.
+static func weapon_options(defs: Array[Dictionary], light_mult: float = 2.0) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for def: Dictionary in defs:
+		var stats: Dictionary = def.get("stats", {})
+		var lines: PackedStringArray = []
+		lines.append(str(def.get("description", "")))
+		lines.append("Aim: %s" % ("turn the planet" if str(def.get("aim", "")) == "mount" else "tap a target"))
+		lines.append("Damage %s %s" % [WeaponHud.num(float(stats.get("damage", 0.0))), str(def.get("damage_type", ""))])
+		lines.append("%d charge%s, %ss reload" % [int(stats.get("charges", 1)),
+			"" if int(stats.get("charges", 1)) == 1 else "s", WeaponHud.num(float(stats.get("cooldown", 0.0)))])
+		var extra: String = "Range %s" % WeaponHud.num(float(stats.get("range", 0.0)))
+		if float(stats.get("splash", 0.0)) > 0.0:
+			extra += ", splash %s" % WeaponHud.num(float(stats.get("splash", 0.0)))
+		lines.append(extra)
+		lines.append("Reloads %sx faster in sunlight" % WeaponHud.num(light_mult))
+		out.append({"id": str(def.get("id", "")), "name": str(def.get("name", "")), "lines": lines,
+			"color": Palette.NAMED.get(str(def.get("color", "")), Palette.TEXT)})
+	return out
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or _sections.is_empty():
+		return
+	var key: InputEventKey = event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	var code: int = key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
+	var handled: bool = true
+	var current: int = int(_sections[_active]["selected"])
+	if code >= KEY_1 and code <= KEY_9:
+		select(_active, code - KEY_1)
+	elif code >= KEY_KP_1 and code <= KEY_KP_9:
+		select(_active, code - KEY_KP_1)
+	else:
+		match code:
+			KEY_LEFT:
+				select(_active, maxi(current - 1, 0))
+			KEY_RIGHT:
+				select(_active, current + 1)
+			KEY_UP:
+				_active = maxi(_active - 1, 0)
+				_restyle()
+			KEY_DOWN, KEY_TAB:
+				_active = (_active + 1) % _sections.size()
+				_restyle()
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				confirm()
+			_:
+				handled = false
+	if handled and is_inside_tree():
+		get_viewport().set_input_as_handled()
+
+
+func _on_card_pressed(section: int, index: int) -> void:
+	# A second tap on the selected card of the last section launches.
+	if section == _sections.size() - 1 and index == int(_sections[section]["selected"]):
+		confirm()
+	else:
+		select(section, index)
+
+
+func _make_card(section: int, index: int, option: Dictionary) -> Button:
+	var b: Button = Button.new()
+	b.name = "Option_%s" % str(option.get("id", index))
+	b.custom_minimum_size = CARD_SIZE
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(_on_card_pressed.bind(section, index))
+	var box: VBoxContainer = VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 14.0
+	box.offset_right = -14.0
+	box.offset_top = 10.0
+	box.offset_bottom = -10.0
+	box.add_theme_constant_override(&"separation", 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(box)
+	var head: Label = UiKit.label("%d  %s" % [index + 1, str(option.get("name", "?"))], 28,
+		option.get("color", Palette.TEXT))
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(head)
+	var lines: PackedStringArray = option.get("lines", PackedStringArray())
+	for i: int in lines.size():
+		var l: Label = UiKit.label(lines[i], 18 if i > 0 else 17, Palette.TEXT if i > 0 else Palette.TEXT_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(CARD_SIZE.x - 28.0, 0.0)
+		box.add_child(l)
+	return b
+
+
+func _restyle() -> void:
+	for s: int in _sections.size():
+		var cards: Array[Button] = _sections[s]["cards"]
+		var head: Label = _sections[s]["head"]
+		head.add_theme_color_override(&"font_color", Palette.TEXT if s == _active else Palette.TEXT_DIM)
+		for i: int in cards.size():
+			_style_card(cards[i], i == int(_sections[s]["selected"]))
+
+
+func _style_card(b: Button, selected: bool) -> void:
+	for state: StringName in [&"normal", &"hover", &"pressed", &"focus"]:
+		var style: StyleBoxFlat = UiKit.panel_style(Color(0.10, 0.13, 0.22) if not selected else Color(0.16, 0.20, 0.32))
+		if state == &"hover":
+			style.bg_color = style.bg_color.lightened(0.08)
+		if selected:
+			style.border_color = SELECTED_BORDER
+			style.set_border_width_all(4)
+		b.add_theme_stylebox_override(state, style)
