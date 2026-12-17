@@ -21,6 +21,7 @@
 #include "systems/sun.h"
 #include "systems/upgrades.h"
 #include "systems/waves.h"
+#include "systems/weapons.h"
 #include "sim/version.h"
 
 using namespace godot;
@@ -52,6 +53,8 @@ const char* const kEventNames[] = {
     "EnemyPlanetScouted",    // M4.3
     "ChildrenLaunched",      // M4.5
     "EnemyMoonDestroyed",    // M4.6
+    "ActivePulse",           // M5.3
+    "WeaponSelected", "WeaponFired", "WeaponNodeUnlocked", "SkillPointsGranted",  // M5.1
     "LevelUp", "CardOffered", "CardPicked", "CardUnlocked"};  // M5.6
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
@@ -245,9 +248,18 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_wave_loop"), &SimServer::get_wave_loop);
   ClassDB::bind_method(D_METHOD("get_enrage"), &SimServer::get_enrage);  // M4.7
   ClassDB::bind_method(D_METHOD("is_endless"), &SimServer::is_endless);
+  // M5.1 active weapons
+  ClassDB::bind_method(D_METHOD("get_weapon_defs"), &SimServer::get_weapon_defs);
+  ClassDB::bind_method(D_METHOD("select_weapon", "index"), &SimServer::select_weapon);
+  ClassDB::bind_method(D_METHOD("fire_weapon", "bearing"), &SimServer::fire_weapon, DEFVAL(0.0f));
+  ClassDB::bind_method(D_METHOD("unlock_weapon_node", "branch", "node"), &SimServer::unlock_weapon_node);
+  ClassDB::bind_method(D_METHOD("debug_grant_skill_points", "points"), &SimServer::debug_grant_skill_points);
+  ClassDB::bind_method(D_METHOD("get_weapon"), &SimServer::get_weapon);
+  ClassDB::bind_method(D_METHOD("get_weapon_tree"), &SimServer::get_weapon_tree);
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
   ClassDB::bind_method(D_METHOD("get_site_actives"), &SimServer::get_site_actives);
+  ClassDB::bind_method(D_METHOD("get_light_charge_mult"), &SimServer::get_light_charge_mult);  // M5.3
   // M2.11 bent aim and focus fire
   ClassDB::bind_method(D_METHOD("get_site_aims"), &SimServer::get_site_aims);
   ClassDB::bind_method(D_METHOD("get_aim_rules"), &SimServer::get_aim_rules);
@@ -883,6 +895,9 @@ TypedArray<Dictionary> SimServer::get_building_defs() const {
       a["cooldown"] = b.active.cooldown;
       a["seconds"] = b.active.seconds;
       a["damage_mult"] = b.active.damageMult;
+      a["kind"] = b.active.kind == orbitfall::ActiveKind::Pulse ? "pulse" : "boost";  // M5.3
+      a["pulse_damage"] = b.active.pulseDamage;
+      a["pulse_slow"] = b.active.pulseSlow;
       d["active"] = a;
     }
     out.push_back(d);
@@ -1103,6 +1118,160 @@ PackedFloat32Array SimServer::get_siege_shells() const {
 }
 
 void SimServer::continue_endless() { queue(orbitfall::cmd::continueEndless(0)); }
+
+// ---- M5.1 active weapons ------------------------------------------------------
+namespace {
+
+Dictionary weapon_stats_dict(const orbitfall::WeaponStats& s) {
+  Dictionary d;
+  for (int i = 0; i < orbitfall::kWeaponStatCount; ++i)
+    d[String(orbitfall::weapon_stat_name(static_cast<orbitfall::WeaponStat>(i)))] = s.v[i];
+  return d;
+}
+
+Array weapon_mods(const std::vector<orbitfall::WeaponModifier>& mods) {
+  Array out;
+  for (const orbitfall::WeaponModifier& m : mods) {
+    Dictionary d;
+    d["stat"] = String(orbitfall::weapon_stat_name(m.stat));
+    d["op"] = String(m.op == orbitfall::ModOp::Add ? "add" : "mul");
+    d["value"] = m.value;
+    out.push_back(d);
+  }
+  return out;
+}
+
+}  // namespace
+
+TypedArray<Dictionary> SimServer::get_weapon_defs() const {
+  TypedArray<Dictionary> out;
+  if (!contentLoaded_) return out;
+  for (size_t i = 0; i < content_.weapons.size(); ++i) {
+    const orbitfall::WeaponDef& w = content_.weapons[i];
+    Dictionary d;
+    d["index"] = static_cast<int64_t>(i);
+    d["id"] = to_gd(w.id);
+    d["name"] = to_gd(w.name);
+    d["description"] = to_gd(w.description);
+    d["aim"] = String(w.aim == orbitfall::WeaponAim::Mount ? "mount" : "free");
+    d["damage_type"] = String(orbitfall::damage_type_name(w.damageType));
+    d["color"] = to_gd(w.visual.color);
+    d["stats"] = weapon_stats_dict(w.base);
+    Array branches;
+    for (const orbitfall::WeaponBranchDef& b : w.branches) {
+      Dictionary bd;
+      bd["id"] = to_gd(b.id);
+      bd["name"] = to_gd(b.name);
+      Array nodes;
+      for (const orbitfall::WeaponNodeDef& n : b.nodes) {
+        Dictionary nd;
+        nd["id"] = to_gd(n.id);
+        nd["name"] = to_gd(n.name);
+        nd["cost"] = static_cast<int64_t>(n.cost);
+        nd["mods"] = weapon_mods(n.mods);
+        nodes.push_back(nd);
+      }
+      bd["nodes"] = nodes;
+      branches.push_back(bd);
+    }
+    d["branches"] = branches;
+    out.push_back(d);
+  }
+  return out;
+}
+
+void SimServer::select_weapon(int64_t index) {
+  queue(orbitfall::cmd::selectWeapon(0, static_cast<int32_t>(index)));
+}
+
+void SimServer::fire_weapon(float bearing) { queue(orbitfall::cmd::fireWeapon(0, bearing)); }
+
+void SimServer::unlock_weapon_node(int64_t branch, int64_t node) {
+  queue(orbitfall::cmd::unlockWeaponNode(0, static_cast<int32_t>(branch), static_cast<int32_t>(node)));
+}
+
+void SimServer::debug_grant_skill_points(int64_t points) {
+  queue(orbitfall::cmd::debugGrantSkillPoints(0, static_cast<int32_t>(points)));
+}
+
+Dictionary SimServer::get_weapon() const {
+  const orbitfall::WeaponState& w = curr_->weapon;
+  Dictionary d;
+  const bool picked = contentLoaded_ && w.def >= 0 && static_cast<size_t>(w.def) < content_.weapons.size();
+  d["index"] = static_cast<int64_t>(picked ? w.def : -1);
+  d["locked"] = w.locked;
+  d["skill_points"] = static_cast<int64_t>(w.skillPoints);
+  d["points_granted"] = static_cast<int64_t>(w.pointsGranted);
+  d["shots_fired"] = static_cast<int64_t>(w.shotsFired);
+  d["lit"] = w.lit;
+  d["light_mult"] = contentLoaded_ ? content_.rules.lightChargeMult : 1.0f;
+  const float mount = contentLoaded_ ? content_.rules.weapons.mount : 0.0f;
+  d["mount_angle"] = orbitfall::wrapTau(mount + get_planet_rotation());
+  PackedInt32Array nodes;
+  for (const uint8_t n : w.nodes) nodes.push_back(n);
+  d["nodes"] = nodes;
+  if (!picked) return d;
+  const orbitfall::WeaponDef& def = content_.weapons[static_cast<size_t>(w.def)];
+  const orbitfall::WeaponStats stats = orbitfall::weaponStats(def, w.nodes, content_.rules.weapons.minCooldown);
+  d["id"] = to_gd(def.id);
+  d["name"] = to_gd(def.name);
+  d["aim"] = String(def.aim == orbitfall::WeaponAim::Mount ? "mount" : "free");
+  d["color"] = to_gd(def.visual.color);
+  d["charges"] = static_cast<int64_t>(w.charges);
+  d["charges_max"] = static_cast<int64_t>(stats[orbitfall::WeaponStat::Charges]);
+  d["recharge"] = w.recharge;
+  const float cd = stats[orbitfall::WeaponStat::Cooldown];
+  d["recharge_frac"] = w.recharge > 0.0f && cd > 0.0f ? 1.0f - w.recharge / cd : 1.0f;
+  d["stats"] = weapon_stats_dict(stats);
+  return d;
+}
+
+TypedArray<Dictionary> SimServer::get_weapon_tree() const {
+  TypedArray<Dictionary> out;
+  const orbitfall::WeaponState& w = curr_->weapon;
+  if (!contentLoaded_ || w.def < 0 || static_cast<size_t>(w.def) >= content_.weapons.size()) return out;
+  const orbitfall::WeaponDef& def = content_.weapons[static_cast<size_t>(w.def)];
+  const float minCd = content_.rules.weapons.minCooldown;
+  for (size_t b = 0; b < def.branches.size() && b < static_cast<size_t>(orbitfall::kWeaponBranches); ++b) {
+    const orbitfall::WeaponBranchDef& branch = def.branches[b];
+    for (size_t n = 0; n < branch.nodes.size(); ++n) {
+      const orbitfall::WeaponNodeDef& node = branch.nodes[n];
+      Dictionary d;
+      d["branch"] = static_cast<int64_t>(b);
+      d["branch_name"] = to_gd(branch.name);
+      d["node"] = static_cast<int64_t>(n);
+      d["id"] = to_gd(node.id);
+      d["name"] = to_gd(node.name);
+      d["cost"] = static_cast<int64_t>(node.cost);
+      const bool unlocked = n < w.nodes[b];
+      const bool next = n == w.nodes[b];
+      d["unlocked"] = unlocked;
+      d["next"] = next;
+      d["can_unlock"] = next && w.skillPoints >= static_cast<uint32_t>(node.cost);
+      d["mods"] = weapon_mods(node.mods);
+      // What the node adds: its branch up to it vs. up to and with it, the
+      // other branches as they are (for the next node, "before" = now).
+      uint8_t upTo[orbitfall::kWeaponBranches];
+      for (int k = 0; k < orbitfall::kWeaponBranches; ++k) upTo[k] = w.nodes[k];
+      upTo[b] = static_cast<uint8_t>(n);
+      const orbitfall::WeaponStats before = orbitfall::weaponStats(def, upTo, minCd);
+      upTo[b] = static_cast<uint8_t>(n + 1);
+      const orbitfall::WeaponStats after = orbitfall::weaponStats(def, upTo, minCd);
+      Array changes;
+      for (const orbitfall::WeaponModifier& m : node.mods) {
+        Dictionary c;
+        c["stat"] = String(orbitfall::weapon_stat_name(m.stat));
+        c["before"] = before[m.stat];
+        c["after"] = after[m.stat];
+        changes.push_back(c);
+      }
+      d["changes"] = changes;
+      out.push_back(d);
+    }
+  }
+  return out;
+}
+// ---- end M5.1 ------------------------------------------------------------------
 
 // --- M5.6 XP and cards ---
 void SimServer::pick_card(int64_t choice) {

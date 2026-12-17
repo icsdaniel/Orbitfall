@@ -377,7 +377,7 @@ func activate_building(slot: int) -> void:
 	var stats: Dictionary = _stats(def, _tiers(owner))
 	_actives[owner] = PackedFloat32Array(
 		[float(stats["active_cooldown"]), float((def["active"] as Dictionary)["seconds"])])
-	_emit(&"BuildingActivated", owner, _slot_building[owner])
+	_emit(&"BuildingActivated", owner, _slot_building[owner], Vector2.ZERO, float(stats["active_cooldown"]))
 
 
 ## Lit, unshaded fraction of the panels (mock: by count, not capacity).
@@ -400,12 +400,17 @@ func get_site_actives() -> PackedFloat32Array:
 	return out
 
 
+## M5.3: rules.lightChargeMult.
+func get_light_charge_mult() -> float:
+	return _light_charge
+
+
 ## Active timers; the cooldown runs lightChargeMult (2x) faster on a lit, unshaded site.
 func _step_actives() -> void:
 	for site: int in _actives.keys():
 		var state: PackedFloat32Array = _actives[site]
 		var flags: int = get_site_flags()[site] if site < _slot_building.size() else 0
-		var rate: float = 2.0 if (flags & 3) == 1 else 1.0
+		var rate: float = _light_charge if (flags & 3) == 1 else 1.0
 		state[1] = maxf(state[1] - TICK, 0.0)
 		state[0] = maxf(state[0] - TICK * rate, 0.0)
 		_actives[site] = state
@@ -2436,6 +2441,11 @@ func _load_json_content(errors: PackedStringArray) -> void:
 					"id": str(act.get("id", "")), "name": str(act.get("name", act.get("id", ""))),
 					"cooldown": float(act.get("cooldown", 0.0)), "seconds": float(act.get("seconds", 0.0)),
 					"damage_mult": float(act.get("damageMult", 1.0)),
+					"kind": str(act.get("kind", "boost")),  # M5.3
+					"pulse_damage": float((act.get("pulse", {}) as Dictionary).get("damage", 0.0)) \
+						if act.get("pulse") is Dictionary else 0.0,
+					"pulse_slow": float((act.get("pulse", {}) as Dictionary).get("slow", 0.0)) \
+						if act.get("pulse") is Dictionary else 0.0,
 				}
 			_buildings.append(b)
 	var enemy_ids: Dictionary[String, int] = {}

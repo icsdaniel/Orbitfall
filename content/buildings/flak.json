@@ -17,6 +17,8 @@
       { "name": "Twin Guns", "cost": 120, "mods": [{ "stat": "fireRate", "op": "mul", "value": 1.35 }] },
       { "name": "Curtain Fire", "cost": 185, "mods": [{ "stat": "fireRate", "op": "mul", "value": 1.4 }, { "stat": "range", "op": "mul", "value": 1.1 }] }
     ] }
-  ], "active": null,
+  ],
+  "active": { "id": "barrage", "name": "Barrage", "kind": "boost", "cooldown": 30, "seconds": 5,
+              "mods": [{ "stat": "fireRate", "op": "mul", "value": 2.5 }, { "stat": "splash", "op": "mul", "value": 1.3 }] },
   "visual": { "shape": "hexagon", "color": "tower.flak" }
 }

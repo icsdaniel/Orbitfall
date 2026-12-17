@@ -15,6 +15,7 @@
   "favorShare": 0.3,
   "focus": { "bonusPerExtra": 0.25, "cap": 0.5, "radius": 50, "minAltitude": 10, "lensMerge": true, "preferZone": true },
   "endless": { "hpMultPerLoop": 1.25, "countMultPerLoop": 1.15 },
+  "weapons": { "skillPointEveryLevels": 2, "mountDeg": -90, "minCooldown": 0.25 },
   "xp": { "killMult": 1, "planetKill": 40, "toNext": [15, 30, 45, 60, 80, 100, 125, 150], "growth": 1.2, "skillPointEvery": 2 },
   "enrage": { "afterWaves": 18, "countMultPerWave": 1.15, "toughnessMultPerWave": 1.15 },
   "instability": {

@@ -1,0 +1,274 @@
+// M5.1 active weapon framework (see weapons.h).
+#include "systems/weapons.h"
+
+#include <cmath>
+
+#include "sim/hash.h"
+#include "sim/mathx.h"
+#include "sim/world.h"
+#include "systems/combat.h"
+#include "systems/enemies.h"
+#include "systems/shadows.h"
+#include "systems/sun.h"
+
+namespace orbitfall {
+namespace {
+
+void reject(World& world, CommandType type, RejectReason reason, int32_t a = -1, float value = 0.0f) {
+  world.emit(EventType::CommandRejected, a, static_cast<int32_t>(reason),
+             static_cast<float>(static_cast<int>(type)), 0.0f, value);
+}
+
+bool runEnded(const World& world) { return world.phase == Phase::Won || world.phase == Phase::Lost; }
+
+const WeaponDef* pickedDef(const World& world) {
+  if (world.content == nullptr || world.weapon.def < 0 ||
+      static_cast<size_t>(world.weapon.def) >= world.content->weapons.size())
+    return nullptr;
+  return &world.content->weapons[static_cast<size_t>(world.weapon.def)];
+}
+
+// First contact of the segment A->B with a circle as a fraction in [0, 1];
+// negative when they do not touch (0 when A starts inside).
+float segmentCircle(float ax, float ay, float bx, float by, float cx, float cy, float r) {
+  const float dx = bx - ax, dy = by - ay;
+  const float fx = ax - cx, fy = ay - cy;
+  const float c = fx * fx + fy * fy - r * r;
+  if (c <= 0.0f) return 0.0f;
+  const float a = dx * dx + dy * dy;
+  if (a <= 0.0f) return -1.0f;
+  const float b = fx * dx + fy * dy;
+  if (b >= 0.0f) return -1.0f;
+  const float disc = b * b - a * c;
+  if (disc < 0.0f) return -1.0f;
+  const float t = (-b - std::sqrt(disc)) / a;
+  return t <= 1.0f ? t : -1.0f;
+}
+
+// The generic fire path: an instant radial shot from the surface.
+void resolveShot(World& world, const WeaponDef& def, const WeaponStats& stats, float bearing) {
+  const ContentDB& db = *world.content;
+  EnemyPool& e = world.enemies;
+  const float r0 = world.planet != nullptr ? world.planet->radius : 0.0f;
+  const float ux = std::cos(bearing), uy = std::sin(bearing);
+  const float ax = ux * r0, ay = uy * r0;
+  const float range = stats[WeaponStat::Range];
+  const float bx = ax + ux * range, by = ay + uy * range;
+  const float pad = world.maxEnemyRadius;
+  uint32_t hit = kInvalidIndex;
+  float hitT = 2.0f;
+  world.grid.query((ax < bx ? ax : bx) - pad, (ay < by ? ay : by) - pad, (ax > bx ? ax : bx) + pad,
+                   (ay > by ? ay : by) + pad, [&](uint32_t k) {
+                     if (e.flags[k] & kEnemyDead) return;
+                     const float t = segmentCircle(ax, ay, bx, by, e.posX[k], e.posY[k], db.enemies[e.type[k]].size);
+                     if (t < 0.0f) return;
+                     if (t < hitT || (t == hitT && k < hit)) {
+                       hitT = t;
+                       hit = k;
+                     }
+                   });
+  float endX = bx, endY = by, dealt = 0.0f;
+  int32_t hitType = -1;
+  const float damage = stats[WeaponStat::Damage];
+  const float splash = stats[WeaponStat::Splash];
+  auto strike = [&](uint32_t k) {
+    const float d = damage * typeMultiplier(db, db.enemies[e.type[k]], def.damageType);
+    dealt += d;
+    damageEnemy(world, k, d, def.damageType);
+  };
+  if (hit != kInvalidIndex) {
+    endX = ax + (bx - ax) * hitT;
+    endY = ay + (by - ay) * hitT;
+    hitType = e.type[hit];
+    if (splash > 0.0f) {
+      const float reach = splash + pad;
+      world.grid.query(endX - reach, endY - reach, endX + reach, endY + reach, [&](uint32_t k) {
+        if (e.flags[k] & kEnemyDead) return;
+        const float dx = e.posX[k] - endX, dy = e.posY[k] - endY;
+        const float rr = splash + db.enemies[e.type[k]].size;
+        if (dx * dx + dy * dy <= rr * rr) strike(k);
+      });
+    } else {
+      strike(hit);
+    }
+  }
+  world.emit(EventType::WeaponFired, world.weapon.def, hitType, endX, endY, dealt);
+}
+
+}  // namespace
+
+WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCooldown) {
+  WeaponStats add, mul;
+  for (int s = 0; s < kWeaponStatCount; ++s) mul.v[s] = 1.0f;
+  for (size_t b = 0; b < def.branches.size() && b < static_cast<size_t>(kWeaponBranches); ++b) {
+    const WeaponBranchDef& branch = def.branches[b];
+    for (size_t n = 0; n < branch.nodes.size() && n < nodes[b]; ++n) {
+      for (const WeaponModifier& m : branch.nodes[n].mods) {
+        if (m.op == ModOp::Add) add[m.stat] += m.value;
+        else mul[m.stat] *= m.value;
+      }
+    }
+  }
+  WeaponStats out;
+  for (int s = 0; s < kWeaponStatCount; ++s) {
+    const float v = (def.base.v[s] + add.v[s]) * mul.v[s];
+    out.v[s] = v > 0.0f ? v : 0.0f;
+  }
+  out[WeaponStat::Charges] = std::floor(out[WeaponStat::Charges] + 0.5f);
+  if (out[WeaponStat::Charges] < 1.0f) out[WeaponStat::Charges] = 1.0f;
+  if (out[WeaponStat::Charges] > 255.0f) out[WeaponStat::Charges] = 255.0f;
+  if (out[WeaponStat::Cooldown] < minCooldown) out[WeaponStat::Cooldown] = minCooldown;
+  return out;
+}
+
+WeaponStats weaponStats(const World& world) {
+  const WeaponDef* def = pickedDef(world);
+  if (def == nullptr) return WeaponStats();
+  return weaponStats(*def, world.weapon.nodes, world.content->rules.weapons.minCooldown);
+}
+
+float weaponMountAngle(const World& world) {
+  const float mount = world.content != nullptr ? world.content->rules.weapons.mount : 0.0f;
+  return wrapTau(mount + world.planetRotation);
+}
+
+bool weaponMountLit(const World& world) {
+  if (world.planet == nullptr || world.sun == nullptr) return false;
+  const float radius = world.planet->radius;
+  const float angle = weaponMountAngle(world);
+  if (!inBeam(radius, world.sun->beamWidth, world.sunBearing, angle)) return false;
+  return !isShaded(world.shade.data(), world.shadeCount, radius * std::sin(angle - world.sunBearing));
+}
+
+bool selectWeapon(World& world, int32_t weapon) {
+  if (world.content == nullptr) return false;
+  const CommandType type = CommandType::SelectWeapon;
+  if (weapon < 0 || static_cast<size_t>(weapon) >= world.content->weapons.size()) {
+    reject(world, type, RejectReason::InvalidBuilding, weapon);
+    return false;
+  }
+  if (world.weapon.locked || runEnded(world)) {
+    reject(world, type, RejectReason::WrongPhase, weapon);
+    return false;
+  }
+  WeaponState& w = world.weapon;
+  w.def = static_cast<int16_t>(weapon);
+  for (uint8_t& n : w.nodes) n = 0;
+  // Points spent on another weapon's tree come back with the switch.
+  w.skillPoints = w.pointsGranted;
+  w.charges = static_cast<uint8_t>(weaponStats(world)[WeaponStat::Charges]);
+  w.recharge = 0.0f;
+  w.pending = 0;
+  world.emit(EventType::WeaponSelected, weapon);
+  return true;
+}
+
+bool fireWeapon(World& world, float bearing) {
+  if (world.content == nullptr) return false;
+  const CommandType type = CommandType::FireWeapon;
+  const WeaponDef* def = pickedDef(world);
+  WeaponState& w = world.weapon;
+  if (def == nullptr) {
+    reject(world, type, RejectReason::NoWeapon);
+    return false;
+  }
+  if (!world.running()) {
+    reject(world, type, RejectReason::WrongPhase, w.def);
+    return false;
+  }
+  if (w.charges == 0 || w.pending >= kMaxWeaponShots) {
+    reject(world, type, RejectReason::ActiveNotReady, w.def, w.recharge);
+    return false;
+  }
+  const WeaponStats stats = weaponStats(world);
+  const bool free = def->aim == WeaponAim::Free && bearing - bearing == 0.0f;  // finite
+  --w.charges;
+  if (w.recharge <= 0.0f) w.recharge = stats[WeaponStat::Cooldown];
+  w.pendingBearing[w.pending++] = free ? wrapTau(bearing) : weaponMountAngle(world);
+  ++w.shotsFired;
+  return true;
+}
+
+bool unlockWeaponNode(World& world, int32_t branch, int32_t node) {
+  if (world.content == nullptr) return false;
+  const CommandType type = CommandType::UnlockWeaponNode;
+  const WeaponDef* def = pickedDef(world);
+  WeaponState& w = world.weapon;
+  if (def == nullptr) {
+    reject(world, type, RejectReason::NoWeapon, branch);
+    return false;
+  }
+  if (branch < 0 || static_cast<size_t>(branch) >= def->branches.size() || branch >= kWeaponBranches ||
+      node != static_cast<int32_t>(w.nodes[branch]) ||
+      static_cast<size_t>(node) >= def->branches[static_cast<size_t>(branch)].nodes.size()) {
+    reject(world, type, RejectReason::NotAllowed, branch);
+    return false;
+  }
+  const int cost = def->branches[static_cast<size_t>(branch)].nodes[static_cast<size_t>(node)].cost;
+  if (w.skillPoints < static_cast<uint32_t>(cost)) {
+    reject(world, type, RejectReason::Unaffordable, branch, static_cast<float>(cost));
+    return false;
+  }
+  w.skillPoints -= static_cast<uint32_t>(cost);
+  ++w.nodes[branch];
+  world.emit(EventType::WeaponNodeUnlocked, branch, node, static_cast<float>(w.def), 0.0f,
+             static_cast<float>(w.skillPoints));
+  return true;
+}
+
+void grantSkillPoints(World& world, uint32_t count) {
+  if (count == 0) return;
+  world.weapon.skillPoints += count;
+  world.weapon.pointsGranted += count;
+  world.emit(EventType::SkillPointsGranted, static_cast<int32_t>(world.weapon.skillPoints),
+             static_cast<int32_t>(world.weapon.pointsGranted), 0.0f, 0.0f, static_cast<float>(count));
+}
+
+bool weaponLevelUp(World& world, uint32_t levelUps) {
+  const int every = world.content != nullptr ? world.content->rules.weapons.skillPointEveryLevels : 2;
+  if (levelUps == 0 || every <= 0 || levelUps % static_cast<uint32_t>(every) != 0) return false;
+  grantSkillPoints(world, 1);
+  return true;
+}
+
+void weapons(World& world, float dt) {
+  if (world.content == nullptr) return;
+  WeaponState& w = world.weapon;
+  w.lit = weaponMountLit(world);
+  if (!world.running()) return;
+  w.locked = true;  // the first wave runs: the pick is fixed for the run
+  const WeaponDef* def = pickedDef(world);
+  if (def == nullptr) return;
+  const WeaponStats stats = weaponStats(world);
+  for (uint8_t i = 0; i < w.pending; ++i) resolveShot(world, *def, stats, w.pendingBearing[i]);
+  w.pending = 0;
+  // Recharge: one charge at a time, light-charged (Q25).
+  const uint8_t maxCharges = static_cast<uint8_t>(stats[WeaponStat::Charges]);
+  if (w.charges > maxCharges) w.charges = maxCharges;
+  if (w.charges < maxCharges) {
+    if (w.recharge <= 0.0f) w.recharge = stats[WeaponStat::Cooldown];  // e.g. a new charge slot
+    w.recharge -= dt * (w.lit ? world.content->rules.lightChargeMult : 1.0f);
+    if (w.recharge <= 0.0f) {
+      ++w.charges;
+      w.recharge = w.charges < maxCharges ? w.recharge + stats[WeaponStat::Cooldown] : 0.0f;
+    }
+  } else {
+    w.recharge = 0.0f;
+  }
+}
+
+void hashWeapon(const World& world, Hasher& h) {
+  const WeaponState& w = world.weapon;
+  if (w.def < 0 && w.pointsGranted == 0) return;
+  h.add(w.def);
+  h.add(w.locked);
+  for (const uint8_t n : w.nodes) h.add(n);
+  h.add(w.skillPoints);
+  h.add(w.pointsGranted);
+  h.add(w.charges);
+  h.add(w.recharge);
+  h.add(w.shotsFired);
+  h.add(w.pending);
+}
+
+}  // namespace orbitfall

@@ -18,6 +18,8 @@
       { "name": "Brittle Frost", "cost": 105, "mods": [{ "stat": "damage", "op": "mul", "value": 1.5 }] },
       { "name": "Shatterpoint", "cost": 165, "mods": [{ "stat": "damage", "op": "mul", "value": 1.6 }, { "stat": "range", "op": "mul", "value": 1.1 }] }
     ] }
-  ], "active": null,
+  ],
+  "active": { "id": "freeze_pulse", "name": "Freeze Pulse", "kind": "pulse", "cooldown": 20, "seconds": 3,
+              "pulse": { "damage": 1, "slow": 0.8 } },
   "visual": { "shape": "circle", "color": "tower.cryo" }
 }

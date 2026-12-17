@@ -46,6 +46,11 @@ var codex_button: Button
 var codex: CodexPanel
 ## M2.7: instability meter under the HP bar (shown once a drill or cooler stands).
 var instability: InstabilityMeter
+## M5.3: tower actives quick-bar (bottom centre, above the hint).
+var quick_bar: QuickBar
+## M5.1: the run's weapon (FIRE, charges, SKILLS) and its skill tree.
+var weapon_hud: WeaponHud
+var skill_tree: SkillTreePanel
 ## M5.6: XP bar (with LEVEL UP while an offer waits) and the pick-1-of-3 card panel.
 var xp_bar: XpBar
 var card_panel: CardPanel
@@ -138,6 +143,10 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	_pin(_hint, 0.5, 1.0, Vector2(0.0, -18.0), Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BEGIN)
 	_interactive.erase(_hint)
 
+	quick_bar = QuickBar.new()  # M5.3
+	_pin(quick_bar, 0.5, 1.0, Vector2(0.0, -50.0), Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BEGIN)
+	_interactive.erase(quick_bar)  # only its entries block world taps (is_point_over_ui)
+
 	build_menu = BuildMenu.new()
 	_pin(build_menu, 1.0, 0.5, Vector2(-12.0, 10.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BOTH)
 
@@ -175,6 +184,17 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	for def: Dictionary in _enemy_defs:
 		_enemy_names[str(def.get("id", ""))] = str(def.get("name", def.get("id", "")))
 
+	weapon_hud = WeaponHud.new()  # M5.1: above the rotate buttons (left thumb)
+	weapon_hud.sim = sim
+	_pin(weapon_hud, 0.0, 1.0, Vector2(16.0, -172.0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BEGIN)
+	skill_tree = SkillTreePanel.new()
+	skill_tree.sim = sim
+	_pin(skill_tree, 0.5, 0.5, Vector2.ZERO, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH)
+	weapon_hud.skills_requested.connect(skill_tree.toggle)
+	skill_tree.unlock_requested.connect(func(branch: int, node: int) -> void:
+		if sim.has_method(&"unlock_weapon_node"):
+			sim.unlock_weapon_node(branch, node))
+
 	codex = CodexPanel.new()
 	codex.name = "CodexPanel"
 	codex.build_from(sim)
@@ -206,6 +226,7 @@ func refresh() -> void:
 	var phase: int = sim.get_phase()
 	var stardust: float = sim.get_stardust()
 	var income: float = sim.get_income_per_second()
+	weapon_hud.refresh()  # M5.1
 	if sim.has_method(&"get_instability"):  # M2.7: drills earn too
 		var info: Dictionary = sim.get_instability()
 		income += float(info.get("drill_income", 0.0))
@@ -499,7 +520,7 @@ func is_point_over_ui(pos: Vector2) -> bool:
 	for control: Control in _interactive:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(pos):
 			return true
-	return false
+	return quick_bar != null and quick_bar.entry_at(pos) >= 0  # M5.3
 
 
 func _build_top_bar() -> void:

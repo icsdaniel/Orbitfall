@@ -118,6 +118,7 @@ void initWorld(World& world, const SimConfig& config) {
   world.waveLoop = 0;
   world.endless = false;
   world.enemyToughness = 1.0f;
+  world.weapon = WeaponState();  // M5.1
   // M5.6 XP and cards: the offers draw from a stream of their own.
   world.xp = 0.0f;
   world.level = 1;
@@ -276,6 +277,7 @@ uint64_t hashWorld(const World& world) {
       h.add(shell.planet);
     }
   }
+  hashWeapon(world, h);  // M5.1
   // M5.6 XP and cards.
   h.add(world.xp);
   h.add(world.level);

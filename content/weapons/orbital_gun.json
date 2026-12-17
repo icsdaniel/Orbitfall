@@ -1,0 +1,27 @@
+{
+  "id": "orbital_gun", "name": "Orbital Gun",
+  "description": "A gun on an orbiting platform: quick, long-reaching single shots at any bearing.",
+  "aim": "free", "damageType": "energy",
+  "stats": {"damage": 3, "cooldown": 2.5, "charges": 2, "range": 700, "splash": 0},
+  "branches": [
+    { "id": "caliber", "name": "Caliber", "nodes": [
+      {"id": "dense_rounds", "name": "Dense Rounds", "cost": 1, "mods": [{"stat": "damage", "op": "add", "value": 1}]},
+      {"id": "focused_coil", "name": "Focused Coil", "cost": 1, "mods": [{"stat": "damage", "op": "mul", "value": 1.2}]},
+      {"id": "heavy_bolt", "name": "Heavy Bolt", "cost": 1, "mods": [{"stat": "damage", "op": "mul", "value": 1.25}]},
+      {"id": "lance_round", "name": "Lance Round", "cost": 2, "mods": [{"stat": "damage", "op": "mul", "value": 1.5}]}
+    ] },
+    { "id": "cycle", "name": "Cycle", "nodes": [
+      {"id": "cooled_barrel", "name": "Cooled Barrel", "cost": 1, "mods": [{"stat": "cooldown", "op": "mul", "value": 0.9}]},
+      {"id": "twin_feed", "name": "Twin Feed", "cost": 1, "mods": [{"stat": "charges", "op": "add", "value": 1}]},
+      {"id": "capacitors", "name": "Capacitors", "cost": 1, "mods": [{"stat": "cooldown", "op": "mul", "value": 0.85}]},
+      {"id": "rapid_cycle", "name": "Rapid Cycle", "cost": 2, "mods": [{"stat": "cooldown", "op": "mul", "value": 0.75}]}
+    ] },
+    { "id": "altitude", "name": "Altitude", "nodes": [
+      {"id": "higher_orbit", "name": "Higher Orbit", "cost": 1, "mods": [{"stat": "range", "op": "mul", "value": 1.1}]},
+      {"id": "wide_sweep", "name": "Wide Sweep", "cost": 1, "mods": [{"stat": "range", "op": "add", "value": 80}]},
+      {"id": "burst_shell", "name": "Burst Shell", "cost": 1, "mods": [{"stat": "splash", "op": "add", "value": 10}]},
+      {"id": "geostationary", "name": "Geostationary", "cost": 2, "mods": [{"stat": "range", "op": "mul", "value": 1.2}, {"stat": "splash", "op": "add", "value": 10}]}
+    ] }
+  ],
+  "visual": {"color": "weapon.orbital_gun"}
+}

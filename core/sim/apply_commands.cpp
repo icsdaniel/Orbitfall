@@ -9,6 +9,7 @@
 #include "systems/towers.h"
 #include "systems/upgrades.h"
 #include "systems/waves.h"
+#include "systems/weapons.h"
 
 namespace orbitfall {
 namespace {
@@ -84,6 +85,18 @@ void apply(World& world, const Command& c) {
         world.emit(EventType::CommandRejected, -1, static_cast<int32_t>(RejectReason::WrongPhase),
                    static_cast<float>(static_cast<int>(c.type)));
       }
+      break;
+    case CommandType::SelectWeapon:  // M5.1 (refuses itself after the first wave)
+      selectWeapon(world, c.id);
+      break;
+    case CommandType::FireWeapon:
+      if (!runOver(world, c)) fireWeapon(world, isFinite(c.value) ? c.value : 0.0f);
+      break;
+    case CommandType::UnlockWeaponNode:
+      if (!runOver(world, c)) unlockWeaponNode(world, c.slot, c.id);
+      break;
+    case CommandType::DebugGrantSkillPoints:
+      if (world.content != nullptr && c.id > 0 && c.id <= 100) grantSkillPoints(world, static_cast<uint32_t>(c.id));
       break;
     case CommandType::PickCard:  // M5.6
       if (!runOver(world, c)) pickCard(world, c.id, c.slot);

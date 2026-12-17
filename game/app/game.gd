@@ -18,6 +18,10 @@ extends Node2D
 ## (late-wave, big-swarm) in the Orbit view with the
 ## debug overlay open: the in-engine stress scene.
 ## M4.1: --map-select=N starts with enemy planet N selected (Map screenshots).
+## M5.1: a loadout panel (the weapon) follows the planet picker; --weapon=ID picks
+## the weapon without it (web: ?weapon=ID), --loadout shows it even when the picker
+## is skipped, --skills opens the skill tree, --skill-points=N grants N (debug),
+## --fire presses FIRE once just before a --screenshot.
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -87,6 +91,7 @@ var _ff_cards: bool = false
 ## M5.6 screenshots on the mock: --demo-cards opens an offer with an evolution.
 var _demo_cards: bool = false
 var _ff_endless: bool = false
+var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
 var _ff_beam: String = ""
@@ -95,6 +100,8 @@ var _ff_beam: String = ""
 var planet_picker_enabled: bool = true
 var planet_id: String = ""
 var planet_picker: PlanetPicker
+## M5.3: tower actives (quick-bar, number keys, tap a tower in the Watch view).
+var actives: ActivesController
 var _planet_arg: String = ""
 ## M2.10: index of the wave set to play (get_wave_sets); 0 = the default set.
 ## M2.4: the debug overlay's wave set button cycles it (e.g. "trial_bulwark").
@@ -102,6 +109,15 @@ var wave_set: int = 0
 var _waves_arg: String = ""
 var _stress_arg: String = ""  # M3.1
 var _demo_shield_bearing: float = NAN
+## M5.1 weapons: the weapon id sent with every new run ("" = none yet).
+var weapon_id: String = ""
+var loadout: LoadoutPanel
+var weapon_view: WeaponView
+var _loadout_arg: bool = false
+var _weapon_preset: bool = false  # --weapon / ?weapon: no loadout unless --loadout
+var _skills_arg: bool = false
+var _fire_arg: bool = false
+var _skill_points_arg: int = 0
 
 
 func _ready() -> void:
@@ -116,6 +132,10 @@ func _ready() -> void:
 		planet_picker_enabled = false
 	_resolve_wave_set()  # M2.10
 	_resolve_stress()  # M3.1
+	if weapon_id == "" and OS.has_feature("web"):  # M5.1: ?weapon=ID
+		var query: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('weapon') || ''")
+		weapon_id = str(query) if query != null else ""
+	_weapon_preset = weapon_id != ""
 	_start_run(run_seed)
 	var start_band: String = _start_band if _start_band != "" else config.text("bands", "startBand", "surface")
 	var start_bands: Dictionary[String, int] = {
@@ -144,7 +164,11 @@ func _ready() -> void:
 		_select_site(_select_arg)  # M2.1: a site, so slot + N selects the elevated ring
 	if _debug_arg or _stress_arg != "":
 		hud.set_debug_visible(true)
+	if _skill_points_arg > 0 and sim.has_method(&"debug_grant_skill_points"):  # M5.1
+		sim.debug_grant_skill_points(_skill_points_arg)
 	_open_planet_picker()
+	if not planet_picker.visible:
+		_open_loadout(_loadout_arg)
 
 
 func _process(delta: float) -> void:
@@ -164,11 +188,17 @@ func _process(delta: float) -> void:
 	_handle_events()
 	_track_phase()
 	_refresh_upgrades()
+	actives.refresh(_quick_keys_allowed())  # M5.3
 	_forecast_timer -= delta
 	if _forecast_timer <= 0.0:
 		_refresh_forecast()
 	if _codex_arg and _frame == 2 and not hud.codex.visible:
 		hud.toggle_codex()
+	weapon_view.view_zoom = zoom  # M5.1
+	if _fire_arg and _frame == SCREENSHOT_FRAME - 3:
+		_on_weapon_fire_requested()
+	if _skills_arg and _frame == 3 and not hud.skill_tree.visible:
+		hud.skill_tree.open()
 	if _screenshot_path != "" and _frame == SCREENSHOT_FRAME:
 		_save_screenshot()
 
@@ -216,6 +246,51 @@ func cycle_wave_set() -> void:
 func restart() -> void:
 	_start_run(_new_seed())
 	_open_planet_picker()
+	if not planet_picker.visible:
+		_open_loadout()
+
+
+## M5.1: the pre-run loadout (the weapon; M5.4 adds the planet ability). Opens
+## with the planet picker's flow; `force` opens it even when the picker is off.
+func _open_loadout(force: bool = false) -> void:
+	if not force and (not planet_picker_enabled or _weapon_preset):
+		return
+	if not sim.has_method(&"get_weapon_defs"):
+		return
+	var defs: Array[Dictionary] = sim.get_weapon_defs()
+	if defs.is_empty():
+		return
+	loadout.clear()
+	var light_mult: float = float(sim.get_weapon().get("light_mult", 2.0))
+	loadout.add_section("weapon", "Weapon", LoadoutPanel.weapon_options(defs, light_mult), weapon_id)
+	loadout.open()
+
+
+func _on_loadout_confirmed(choices: Dictionary) -> void:
+	weapon_id = str(choices.get("weapon", weapon_id))
+	_select_weapon()
+
+
+## Sends SelectWeapon for weapon_id (a run setup command: accepted before the
+## first wave only, then the pick lasts the run).
+func _select_weapon() -> void:
+	if weapon_id == "" or not sim.has_method(&"get_weapon_defs"):
+		return
+	for def: Dictionary in sim.get_weapon_defs():
+		if str(def.get("id", "")) == weapon_id:
+			sim.select_weapon(int(def.get("index", -1)))
+			return
+	push_warning("unknown weapon '%s'" % weapon_id)
+
+
+## M5.1: FIRE / X. A mount weapon fires along its mount; a free weapon at the
+## bearing under the mouse cursor (touch arms it and fires on the next tap).
+func _on_weapon_fire_requested() -> void:
+	if hud.weapon_hud.is_free_aim():
+		var world: Vector2 = camera.screen_to_world(get_viewport().get_mouse_position())
+		hud.weapon_hud.fire_at(world.angle())
+	else:
+		hud.weapon_hud.fire_at(0.0)
 
 
 ## M2.8: the picker sits over a fresh run on the last planet; picking another
@@ -239,9 +314,10 @@ func _current_planet_id() -> String:
 func _on_planet_chosen(chosen: String) -> void:
 	if chosen == "" or chosen == _current_planet_id():
 		planet_id = chosen if chosen != "" else planet_id
-		return
-	planet_id = chosen
-	_start_run(run_seed)
+	else:
+		planet_id = chosen
+		_start_run(run_seed)
+	_open_loadout()  # M5.1
 
 
 func clear_selection() -> void:
@@ -292,6 +368,11 @@ func _build_scene() -> void:
 	add_child(entity_view)
 	entity_view.renderer.camera = camera
 
+	weapon_view = WeaponView.new()  # M5.1: weapon mount, aim line, tracers
+	weapon_view.name = "WeaponView"
+	weapon_view.sim = sim
+	add_child(weapon_view)
+
 	weak_assist = WeakPointAssist.new()
 	weak_assist.name = "WeakPointAssist"
 	weak_assist.sim = sim
@@ -332,8 +413,12 @@ func _build_scene() -> void:
 	planet_picker = PlanetPicker.new()
 	picker_layer.add_child(planet_picker)
 	planet_picker.planet_chosen.connect(_on_planet_chosen)
+	loadout = LoadoutPanel.new()  # M5.1: same layer as the planet picker
+	picker_layer.add_child(loadout)
+	loadout.confirmed.connect(_on_loadout_confirmed)
+	hud.weapon_hud.fire_requested.connect(_on_weapon_fire_requested)
 	input_router.ui_blocker = func(pos: Vector2) -> bool:
-		return planet_picker.visible or hud.is_point_over_ui(pos)
+		return planet_picker.visible or loadout.visible or hud.is_point_over_ui(pos)
 
 	input_router.tapped.connect(_on_tapped)
 	input_router.long_pressed.connect(_on_long_pressed)
@@ -360,6 +445,7 @@ func _build_scene() -> void:
 	hud.build_menu.activate_requested.connect(_on_activate_requested)  # M2.6
 	hud.build_menu.aim_step_requested.connect(_on_aim_step_requested)  # M2.11
 	hud.build_menu.closed.connect(_on_menu_closed)
+	actives = ActivesController.new(sim, planet_view, hud.quick_bar)  # M5.3
 
 
 func _start_run(new_seed: int) -> void:
@@ -371,6 +457,7 @@ func _start_run(new_seed: int) -> void:
 	else:
 		sim.new_run(run_seed, wave_set)  # M2.10: wave_set 0 unless --waves=
 	_phase = -1
+	_select_weapon()  # M5.1: the picked weapon goes with every new run
 	# M2.8: the views fit the planet, whose size may have changed.
 	planet_view.sync()
 	bands.snap_to(bands.band)
@@ -441,7 +528,12 @@ func _handle_events() -> void:
 	for event: Dictionary in events:
 		var type: String = str(event.get("type", ""))
 		if type == "CommandRejected":
-			hud.toast(_reject_text(int(event.get("b", 0))))
+			var weapon_text: String = WeaponHud.reject_text(int(event.get("x", 0.0)), int(event.get("b", 0)))  # M5.1
+			hud.toast(weapon_text if weapon_text != "" else _reject_text(int(event.get("b", 0))))
+		elif type == "WeaponFired":  # M5.1
+			weapon_view.add_tracer(event)
+		elif type == "BuildingActivated":  # M5.3: the cooldown it started
+			actives.on_activated(event)
 		elif type == "BuildingUpgraded":  # M2.2
 			planet_view.sync()
 			_refresh_upgrades(true)
@@ -615,6 +707,9 @@ func _select_site(site: int) -> void:
 
 
 func _on_tapped(screen_pos: Vector2) -> void:
+	if hud.weapon_hud.armed:  # M5.1: a free-aim weapon fires at the tapped bearing
+		hud.weapon_hud.fire_at(camera.screen_to_world(screen_pos).angle())
+		return
 	# Building happens in the Build view (BRIEF §4.1). In the Watch view a tap on
 	# or near the planet goes to the Build view; elsewhere it only deselects.
 	if bands.band == BandController.Band.MAP:  # M4.1: pick an enemy planet
@@ -627,6 +722,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 		return
 	if bands.band != BandController.Band.SURFACE:
 		clear_selection()
+		if actives.tap_site(_site_at_screen(screen_pos)):  # M5.3: tap a tower to fire its active
+			return
 		var marker: int = hud.edge_indicators.planet_marker_at(screen_pos)  # M4.1
 		if marker >= 0:
 			hud.map_overlay.selected_index = marker
@@ -753,6 +850,23 @@ func _refresh_active() -> void:
 		hud.build_menu.set_active_state(actives[2 * owner], actives[2 * owner + 1])
 
 
+## M5.3: the quick-bar's number keys stay off while anything else owns the
+## number keys or covers the game: the planet picker, the codex, the end
+## screen, the build menu's upgrade rows (1/2), or any visible node in the
+## "modal" group (M5.6's card offer and later modals join it).
+func _quick_keys_allowed() -> bool:
+	if planet_picker != null and planet_picker.visible:
+		return false
+	if hud.codex.visible or hud.end_screen.visible:
+		return false
+	if hud.build_menu.is_open() and hud.build_menu.upgrades.is_visible_in_tree():
+		return false
+	for node: Node in get_tree().get_nodes_in_group(&"modal"):
+		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
+			return false
+	return true
+
+
 ## M2.6: tap the tower, then its active button (or F): Overcharge. Works in
 ## both views; the sim refuses it while it cools down.
 func _on_activate_requested() -> void:
@@ -864,6 +978,16 @@ func _parse_args() -> void:
 			_stress_arg = arg.get_slice("=", 1)
 		elif arg.begins_with("--waves="):  # M2.10: wave set id
 			_waves_arg = arg.get_slice("=", 1)
+		elif arg.begins_with("--weapon="):  # M5.1: pick the weapon, skip the loadout
+			weapon_id = arg.get_slice("=", 1)
+		elif arg == "--loadout":  # M5.1: show the loadout even without the picker
+			_loadout_arg = true
+		elif arg == "--fire":  # M5.1 screenshots: one FIRE press a few frames before the shot
+			_fire_arg = true
+		elif arg == "--skills":  # M5.1: open the skill tree (screenshots)
+			_skills_arg = true
+		elif arg.begins_with("--skill-points="):  # M5.1 debug: grant skill points
+			_skill_points_arg = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--planet="):  # M2.8: skip the picker
 			_planet_arg = arg.get_slice("=", 1)
 		elif arg.begins_with("--band="):
@@ -894,6 +1018,8 @@ func _parse_args() -> void:
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4
 			_ff_endless = true
+		elif arg == "--ff-actives":  # M5.3
+			_ff_actives = true
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
@@ -1135,6 +1261,18 @@ func _fast_forward() -> void:
 		sim.step_ticks(3)
 	if _ff_siege:
 		sim.rotate_input(0.0)  # M4.4: hold the aim for the screenshot
+	if _ff_actives:  # M5.3: every other active fired 8 s ago, the last one just now
+		planet_view.sync()
+		var states: Array[Dictionary] = actives.states()
+		for k: int in range(0, states.size(), 2):
+			actives.activate(int(states[k]["site"]))
+		sim.step_ticks(240)
+		if states.size() > 1:
+			actives.activate(int(states[states.size() - 1]["site"]))
+		sim.step_ticks(2)
+		for event: Dictionary in sim.drain_events():
+			if str(event.get("type", "")) == "BuildingActivated":
+				actives.on_activated(event)
 	sim.drain_events()
 	bands.update()
 

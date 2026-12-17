@@ -183,7 +183,31 @@ BuildingStats slotStats(const BuildingDef& def, const BuildingSlot& b) {
   s.fireRate *= b.fireRateMult;
   s.damage *= b.damageMult;
   s.income *= b.incomeMult;
+  if (def.hasActive && b.activeTime > 0.0f) applyActive(def.active, s);  // M5.3
   return s;
+}
+
+void applyActive(const ActiveDef& active, BuildingStats& s) {
+  s.damage *= s.activePower;  // damageMult (Sun Lens Overcharge), upgradable
+  if (active.mods.empty()) return;
+  float mul[kUpgradeStatCount];
+  for (float& m : mul) m = 1.0f;
+  for (const StatModifier& m : active.mods) {
+    if (m.op == ModOp::Mul) {
+      mul[static_cast<int>(m.stat)] *= m.value;
+    } else if (float* f = field(s, m.stat)) {
+      *f += m.value;
+    }
+  }
+  for (const StatModifier& m : active.mods) {
+    if (m.op != ModOp::Mul) continue;
+    float* f = field(s, m.stat);
+    if (f != nullptr) {
+      *f *= mul[static_cast<int>(m.stat)];
+      mul[static_cast<int>(m.stat)] = 1.0f;  // once per stat
+    }
+  }
+  if (s.slow > kMaxSlow) s.slow = kMaxSlow;
 }
 
 }  // namespace orbitfall

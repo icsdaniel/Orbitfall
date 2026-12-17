@@ -178,6 +178,7 @@ struct Snapshot {
   std::vector<float> siegeShells;  // x, y, vx, vy per shell in flight
   uint32_t waveLoop = 0;
   bool endless = false;
+  orbitfall::WeaponState weapon;  // M5.1
   // --- M5.6 XP and cards ---
   float planetHpMax = 0.0f;  // cards may raise it mid-run
   float xp = 0.0f, xpToNext = 0.0f;
@@ -284,6 +285,7 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   }
   s.waveLoop = w.waveLoop;
   s.endless = w.endless;
+  s.weapon = w.weapon;  // M5.1
   // M5.6
   s.planetHpMax = w.planetHpMax;
   s.xp = w.xp;

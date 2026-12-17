@@ -11,6 +11,7 @@
 #include "sim/rng.h"
 #include "spatial/grid.h"
 #include "systems/shadows.h"
+#include "systems/weapons.h"
 
 namespace orbitfall {
 
@@ -271,6 +272,8 @@ struct World {
   float orbitSpan = 0.0f;
   float enemyToughness = 1.0f;     // derived from waveLoop (not hashed): damage taken is divided by it
 
+  // --- M5.1 the player's active weapon and skill points (systems/weapons.h) ---
+  WeaponState weapon;
   // --- M5.6 XP, level-ups and cards (systems/cards.h; hashed) ---
   float xp = 0.0f;             // XP toward the next level (the excess carries over)
   uint32_t level = 1;
