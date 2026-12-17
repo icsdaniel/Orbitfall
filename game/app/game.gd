@@ -82,6 +82,7 @@ var _ff_end: bool = false
 ## (endless) and stops --ff-seconds (default 6) into the first endless wave.
 var _ff_siege: bool = false
 var _ff_endless: bool = false
+var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
 var _ff_beam: String = ""
@@ -892,6 +893,8 @@ func _parse_args() -> void:
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4
 			_ff_endless = true
+		elif arg == "--ff-actives":  # M5.3
+			_ff_actives = true
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
@@ -1123,6 +1126,18 @@ func _fast_forward() -> void:
 		sim.step_ticks(3)
 	if _ff_siege:
 		sim.rotate_input(0.0)  # M4.4: hold the aim for the screenshot
+	if _ff_actives:  # M5.3: every other active fired 8 s ago, the last one just now
+		planet_view.sync()
+		var states: Array[Dictionary] = actives.states()
+		for k: int in range(0, states.size(), 2):
+			actives.activate(int(states[k]["site"]))
+		sim.step_ticks(240)
+		if states.size() > 1:
+			actives.activate(int(states[states.size() - 1]["site"]))
+		sim.step_ticks(2)
+		for event: Dictionary in sim.drain_events():
+			if str(event.get("type", "")) == "BuildingActivated":
+				actives.on_activated(event)
 	sim.drain_events()
 	bands.update()
 
