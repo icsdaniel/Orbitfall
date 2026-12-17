@@ -84,6 +84,8 @@ var _ff_siege: bool = false
 ## M5.6 screenshots: --ff-cards stops at the first card offer between waves
 ## (at or after --ff-wave when given); the playtest bot leaves it unpicked.
 var _ff_cards: bool = false
+## M5.6 screenshots on the mock: --demo-cards opens an offer with an evolution.
+var _demo_cards: bool = false
 var _ff_endless: bool = false
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
@@ -127,6 +129,8 @@ func _ready() -> void:
 		bands.auto_switch = false  # screenshots and bots ask for a fixed view
 	if _demo:
 		_setup_demo()
+	if _demo_cards and sim.has_method(&"debug_set_card_offer"):  # M5.6
+		sim.debug_set_card_offer([0, 3, 1], 5, 1)
 	if _demo_placement and _play == "":
 		_setup_placement_demo()
 	if _play != "":
@@ -884,6 +888,8 @@ func _parse_args() -> void:
 			_ff_end = true
 		elif arg == "--ff-cards":  # M5.6
 			_ff_cards = true
+		elif arg == "--demo-cards":  # M5.6 (mock)
+			_demo_cards = true
 		elif arg == "--ff-siege":  # M4.4
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4

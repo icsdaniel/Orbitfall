@@ -2562,7 +2562,7 @@ const MOCK_CARDS: Array[Dictionary] = [
 	{"index": 2, "id": "stardust_cache", "name": "Stardust Cache", "text": "+40 stardust now.",
 		"weight": 4.0, "max_stacks": 0, "evolution": false, "requires": []},
 	{"index": 3, "id": "bullet_storm", "name": "Bullet Storm",
-		"text": "Evolution: Gatlings fire 25% faster and deal 10% more damage.", "weight": 12.0,
+		"text": "Gatlings fire 25% faster and deal 10% more damage.", "weight": 12.0,
 		"max_stacks": 1, "evolution": true, "requires": ["Rapid Fire x5", "Gatling built"]},
 ]
 var _level: Dictionary = {"level": 1, "xp": 0.0, "xp_to_next": 15.0, "pending": 0, "skill_points": 0}
@@ -2598,8 +2598,10 @@ func get_card_defs() -> Array[Dictionary]:
 
 ## Test / debug helper: opens an offer of these mock card indices at `level`,
 ## with `pending` more level-ups queued.
-func debug_set_card_offer(cards: Array[int], level: int = 2, pending: int = 0) -> void:
-	_card_offer = cards.duplicate()
+func debug_set_card_offer(cards: Array, level: int = 2, pending: int = 0) -> void:
+	_card_offer = []
+	for c: Variant in cards:
+		_card_offer.append(int(c))
 	_level["level"] = level
 	_level["pending"] = pending
 	_emit(&"LevelUp", level, 1 if level % 2 == 1 else 0)

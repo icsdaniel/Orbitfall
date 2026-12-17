@@ -1,7 +1,7 @@
 {
   "id": "bullet_storm",
   "name": "Bullet Storm",
-  "text": "Evolution: Gatlings fire 25% faster and deal 10% more damage.",
+  "text": "Gatlings fire 25% faster and deal 10% more damage.",
   "weight": 12,
   "maxStacks": 1,
   "evolution": true,

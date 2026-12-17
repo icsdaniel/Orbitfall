@@ -1,7 +1,7 @@
 {
   "id": "solar_flare",
   "name": "Solar Flare",
-  "text": "Evolution: Sun Lenses deal 50% more damage; panels earn 15% more.",
+  "text": "Sun Lenses deal 50% more damage; panels earn 15% more.",
   "weight": 12,
   "maxStacks": 1,
   "evolution": true,
