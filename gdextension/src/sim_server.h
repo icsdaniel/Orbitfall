@@ -227,6 +227,8 @@ class SimServer : public Node {
   // 2 floats per site: active cooldown left (s), active time left (s); zeros
   // for buildings without an active.
   PackedFloat32Array get_site_actives() const;
+  // M5.3: how many times faster an active recharges on a lit, unshaded slot.
+  float get_light_charge_mult() const { return content_.rules.lightChargeMult; }
   // --- M2.6 towers batch 1 (end) ---
 
   // --- M2.11 bent aim and focus fire (begin) ---

@@ -245,6 +245,7 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
   ClassDB::bind_method(D_METHOD("get_site_actives"), &SimServer::get_site_actives);
+  ClassDB::bind_method(D_METHOD("get_light_charge_mult"), &SimServer::get_light_charge_mult);  // M5.3
   // M2.11 bent aim and focus fire
   ClassDB::bind_method(D_METHOD("get_site_aims"), &SimServer::get_site_aims);
   ClassDB::bind_method(D_METHOD("get_aim_rules"), &SimServer::get_aim_rules);
@@ -880,6 +881,9 @@ TypedArray<Dictionary> SimServer::get_building_defs() const {
       a["cooldown"] = b.active.cooldown;
       a["seconds"] = b.active.seconds;
       a["damage_mult"] = b.active.damageMult;
+      a["kind"] = b.active.kind == orbitfall::ActiveKind::Pulse ? "pulse" : "boost";  // M5.3
+      a["pulse_damage"] = b.active.pulseDamage;
+      a["pulse_slow"] = b.active.pulseSlow;
       d["active"] = a;
     }
     out.push_back(d);

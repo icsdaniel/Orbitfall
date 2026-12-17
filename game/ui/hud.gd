@@ -46,6 +46,8 @@ var codex_button: Button
 var codex: CodexPanel
 ## M2.7: instability meter under the HP bar (shown once a drill or cooler stands).
 var instability: InstabilityMeter
+## M5.3: tower actives quick-bar (bottom centre, above the hint).
+var quick_bar: QuickBar
 
 var _stardust: Label
 var _income: Label
@@ -132,6 +134,10 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pin(_hint, 0.5, 1.0, Vector2(0.0, -18.0), Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BEGIN)
 	_interactive.erase(_hint)
+
+	quick_bar = QuickBar.new()  # M5.3
+	_pin(quick_bar, 0.5, 1.0, Vector2(0.0, -50.0), Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BEGIN)
+	_interactive.erase(quick_bar)  # only its entries block world taps (is_point_over_ui)
 
 	build_menu = BuildMenu.new()
 	_pin(build_menu, 1.0, 0.5, Vector2(-12.0, 10.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BOTH)
@@ -456,7 +462,7 @@ func is_point_over_ui(pos: Vector2) -> bool:
 	for control: Control in _interactive:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(pos):
 			return true
-	return false
+	return quick_bar != null and quick_bar.entry_at(pos) >= 0  # M5.3
 
 
 func _build_top_bar() -> void:
