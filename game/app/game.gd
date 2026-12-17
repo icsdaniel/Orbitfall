@@ -82,6 +82,7 @@ var _ff_end: bool = false
 ## (endless) and stops --ff-seconds (default 6) into the first endless wave.
 var _ff_siege: bool = false
 var _ff_endless: bool = false
+var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
 var _ff_beam: String = ""
@@ -90,6 +91,8 @@ var _ff_beam: String = ""
 var planet_picker_enabled: bool = true
 var planet_id: String = ""
 var planet_picker: PlanetPicker
+## M5.3: tower actives (quick-bar, number keys, tap a tower in the Watch view).
+var actives: ActivesController
 var _planet_arg: String = ""
 ## M2.10: index of the wave set to play (get_wave_sets); 0 = the default set.
 ## M2.4: the debug overlay's wave set button cycles it (e.g. "trial_bulwark").
@@ -157,6 +160,7 @@ func _process(delta: float) -> void:
 	_handle_events()
 	_track_phase()
 	_refresh_upgrades()
+	actives.refresh(_quick_keys_allowed())  # M5.3
 	_forecast_timer -= delta
 	if _forecast_timer <= 0.0:
 		_refresh_forecast()
@@ -353,6 +357,7 @@ func _build_scene() -> void:
 	hud.build_menu.activate_requested.connect(_on_activate_requested)  # M2.6
 	hud.build_menu.aim_step_requested.connect(_on_aim_step_requested)  # M2.11
 	hud.build_menu.closed.connect(_on_menu_closed)
+	actives = ActivesController.new(sim, planet_view, hud.quick_bar)  # M5.3
 
 
 func _start_run(new_seed: int) -> void:
@@ -435,6 +440,8 @@ func _handle_events() -> void:
 		var type: String = str(event.get("type", ""))
 		if type == "CommandRejected":
 			hud.toast(_reject_text(int(event.get("b", 0))))
+		elif type == "BuildingActivated":  # M5.3: the cooldown it started
+			actives.on_activated(event)
 		elif type == "BuildingUpgraded":  # M2.2
 			planet_view.sync()
 			_refresh_upgrades(true)
@@ -604,6 +611,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 		return
 	if bands.band != BandController.Band.SURFACE:
 		clear_selection()
+		if actives.tap_site(_site_at_screen(screen_pos)):  # M5.3: tap a tower to fire its active
+			return
 		var marker: int = hud.edge_indicators.planet_marker_at(screen_pos)  # M4.1
 		if marker >= 0:
 			hud.map_overlay.selected_index = marker
@@ -728,6 +737,23 @@ func _refresh_active() -> void:
 	var actives: PackedFloat32Array = sim.get_site_actives()
 	if 2 * owner + 1 < actives.size():
 		hud.build_menu.set_active_state(actives[2 * owner], actives[2 * owner + 1])
+
+
+## M5.3: the quick-bar's number keys stay off while anything else owns the
+## number keys or covers the game: the planet picker, the codex, the end
+## screen, the build menu's upgrade rows (1/2), or any visible node in the
+## "modal" group (M5.6's card offer and later modals join it).
+func _quick_keys_allowed() -> bool:
+	if planet_picker != null and planet_picker.visible:
+		return false
+	if hud.codex.visible or hud.end_screen.visible:
+		return false
+	if hud.build_menu.is_open() and hud.build_menu.upgrades.is_visible_in_tree():
+		return false
+	for node: Node in get_tree().get_nodes_in_group(&"modal"):
+		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
+			return false
+	return true
 
 
 ## M2.6: tap the tower, then its active button (or F): Overcharge. Works in
@@ -867,6 +893,8 @@ func _parse_args() -> void:
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4
 			_ff_endless = true
+		elif arg == "--ff-actives":  # M5.3
+			_ff_actives = true
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
@@ -1098,6 +1126,18 @@ func _fast_forward() -> void:
 		sim.step_ticks(3)
 	if _ff_siege:
 		sim.rotate_input(0.0)  # M4.4: hold the aim for the screenshot
+	if _ff_actives:  # M5.3: every other active fired 8 s ago, the last one just now
+		planet_view.sync()
+		var states: Array[Dictionary] = actives.states()
+		for k: int in range(0, states.size(), 2):
+			actives.activate(int(states[k]["site"]))
+		sim.step_ticks(240)
+		if states.size() > 1:
+			actives.activate(int(states[states.size() - 1]["site"]))
+		sim.step_ticks(2)
+		for event: Dictionary in sim.drain_events():
+			if str(event.get("type", "")) == "BuildingActivated":
+				actives.on_activated(event)
 	sim.drain_events()
 	bands.update()
 

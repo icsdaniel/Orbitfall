@@ -72,6 +72,8 @@ var lens_beams: PackedFloat32Array = PackedFloat32Array()
 ## M2.11: aim offset (rad) per site, focus points (get_focus_points) and the
 ## mount the placement ghost would be built with.
 var site_aims: PackedFloat32Array = PackedFloat32Array()
+## M5.3: anchor site -> active charge (0 just fired .. 1 ready), from ActivesController.
+var active_charge: Dictionary[int, float] = {}
 var focus_points: Array[Dictionary] = []
 var ghost_aim: float = 0.0
 
@@ -509,6 +511,10 @@ func _draw_building(site: int, br: float) -> void:
 		angle + PI * 0.5, color, 0.8)
 	if kind == "drill":
 		_draw_drill_badge(centre, br, drill)
+	if active_charge.has(site):  # M5.3: the active's cooldown ring (green when ready)
+		var charge: float = active_charge[site]
+		var ring: Color = Palette.GOOD if charge >= 1.0 else (Palette.LIT if lit and not shaded else Palette.UNLIT)
+		draw_arc(centre, br * 1.45, -PI * 0.5, -PI * 0.5 + TAU * charge, 32, Color(ring, 0.85), 1.6, true)
 	if float(def.get("arc", 0.0)) > 0.0 and str(def.get("kind", "")) == "tower":
 		var has_target: bool = (flags & FLAG_TARGET) != 0
 		var axis_alpha: float = 0.9 if has_target else 0.45 * surface_weight

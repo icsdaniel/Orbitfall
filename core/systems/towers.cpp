@@ -139,8 +139,9 @@ void mergeLensBeams(World& world, float dt) {
       b.flags |= kSlotLensMerged;
       const BuildingStats stats = slotStats(def, b);
       const bool o = b.activeTime > 0.0f;
-      const float p = rampFactor(def, b.ramp) * channelFactor(def, world.channel) * (o ? stats.activePower : 1.0f);
-      dps += stats.damage * p;
+      const float base = rampFactor(def, b.ramp) * channelFactor(def, world.channel);
+      const float p = base * (o ? stats.activePower : 1.0f);  // drawn power
+      dps += stats.damage * base;  // M5.3: slotStats already applies the active
       power += p;
       over = over || o;
       const TowerAim aim = towerAim(world, lens[k]);
@@ -184,6 +185,34 @@ void mergeLensBeams(World& world, float dt) {
 
 }  // namespace
 
+// M5.3 pulse active: every living enemy within the tower's range (any
+// direction) takes pulseDamage of the tower's damage type (falloff, soft
+// counters and floor as a body hit) and is slowed by pulseSlow for the
+// active's seconds. A linear pass: it runs once per trigger, from a command.
+void firePulse(World& world, uint32_t site) {
+  const ContentDB& db = *world.content;
+  const BuildingSlot& b = world.site(site);
+  const BuildingDef& def = db.buildings[static_cast<size_t>(b.type)];
+  const BuildingStats stats = slotStats(def, b);
+  const TowerAim aim = towerAim(world, site);
+  EnemyPool& e = world.enemies;
+  const float range2 = stats.range * stats.range;
+  for (uint32_t i = 0; i < e.count; ++i) {
+    if (e.flags[i] & kEnemyDead) continue;
+    const float dx = e.posX[i] - aim.x, dy = e.posY[i] - aim.y;
+    const float d2 = dx * dx + dy * dy;
+    if (d2 > range2) continue;
+    applySlow(e, i, def.active.pulseSlow, def.active.seconds);
+    if (def.active.pulseDamage > 0.0f) {
+      const float fraction = stats.range > 0.0f ? std::sqrt(d2) / stats.range : 0.0f;
+      const float damage = def.active.pulseDamage * b.damageMult *
+                           hitMultiplier(db, def, db.enemies[e.type[i]], fraction, false);
+      damageEnemy(world, i, damage, def.projectile.type, b.shieldDamageMult);
+    }
+  }
+  world.emit(EventType::ActivePulse, static_cast<int32_t>(site), b.type, aim.x, aim.y, stats.range);
+}
+
 void beamFire(World& world, float dt) {
   world.beams.clear();
   const uint32_t n = world.siteCount();
@@ -218,14 +247,14 @@ void beamFire(World& world, float dt) {
     const float dist = std::sqrt(dx * dx + dy * dy);
     const EnemyDef& enemy = db.enemies[e.type[target]];
     const bool over = b.activeTime > 0.0f;
-    const float power = rampFactor(def, b.ramp) * channelFactor(def, world.channel) *
-                        (over ? stats.activePower : 1.0f);
+    const float base = rampFactor(def, b.ramp) * channelFactor(def, world.channel);
+    const float power = base * (over ? stats.activePower : 1.0f);  // drawn power
     const float hitShare = beamHitShare(db, b, e.traits[target]);
     const float fraction = stats.range > 0.0f ? dist / stats.range : 0.0f;
     // M2.11: a target inside a focus zone this Lens feeds takes the focus bonus.
     const float focus = focusBonusAt(world, s, e.posX[target], e.posY[target]);
     const float damage =
-        stats.damage * dt * power * hitShare * focus *
+        stats.damage * dt * base * hitShare * focus *  // M5.3: active already in stats.damage
         hitMultiplier(db, def, enemy, fraction, false);  // M2.4: a beam hits a Bulwark's body
     BeamShot shot;
     shot.site = static_cast<uint16_t>(s);
@@ -284,6 +313,7 @@ bool activateBuilding(World& world, int32_t slot) {
         b.activeTime = def.active.seconds;
         b.activeCooldown = stats.activeCooldown;
         world.emit(EventType::BuildingActivated, slot, b.type, 0.0f, 0.0f, stats.activeCooldown);
+        if (def.active.kind == ActiveKind::Pulse) firePulse(world, static_cast<uint32_t>(anchor));
         return true;
       }
     }
