@@ -22,6 +22,7 @@ enum class CommandType : uint8_t {
   DebugDamageEnemyPlanet,  // M4.2 (debug): slot = enemy planet index, value = damage
   ScoutEnemyPlanet,        // M4.3: slot = enemy planet index; costs rules.scoutCost
   ContinueEndless,  // M4.4: no payload; only in Phase::Won, starts endless (systems/endless.h)
+  PickCard,         // M5.6: id = choice in the open offer (0-based), slot = the card index expected there (-1 = any)
   Count
 };
 
@@ -105,6 +106,12 @@ inline Command scoutEnemyPlanet(uint32_t tick, int32_t index) {  // M4.3
   return c;
 }
 inline Command continueEndless(uint32_t tick) { return make(tick, CommandType::ContinueEndless); }  // M4.4
+inline Command pickCard(uint32_t tick, int32_t choice, int32_t expectCard = -1) {  // M5.6
+  Command c = make(tick, CommandType::PickCard);
+  c.slot = expectCard;
+  c.id = choice;
+  return c;
+}
 }  // namespace cmd
 
 // Pending commands ordered by tick; commands with equal ticks keep push order.

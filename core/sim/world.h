@@ -271,6 +271,23 @@ struct World {
   float orbitSpan = 0.0f;
   float enemyToughness = 1.0f;     // derived from waveLoop (not hashed): damage taken is divided by it
 
+  // --- M5.6 XP, level-ups and cards (systems/cards.h; hashed) ---
+  float xp = 0.0f;             // XP toward the next level (the excess carries over)
+  uint32_t level = 1;
+  uint32_t pendingLevels = 0;  // level-ups not offered yet (offers are drawn between waves)
+  uint32_t skillPoints = 0;    // earned over the run (M5.1 spends them)
+  int16_t cardOffer[kCardOfferSize] = {-1, -1, -1};  // card indices on offer
+  uint8_t cardOfferCount = 0;  // 0 = no offer open
+  std::vector<uint8_t> cardStacks;    // per card: times picked
+  std::vector<uint8_t> cardUnlocked;  // per card: prerequisites met at some point (sticky)
+  Rng cardRng;                        // its own stream: offers never shift world.rng
+  // Derived from cardStacks by recomputeCardMods (not hashed).
+  struct CardMods {
+    float beamWidthMult = 1.0f;
+  } cardMods;
+  // The sun beam's width with card modifiers (every reader goes through this).
+  float beamWidth() const { return sun != nullptr ? sun->beamWidth * cardMods.beamWidthMult : 0.0f; }
+
   // --- economy and buildings ---
   float stardust = 0.0f;
   std::vector<BuildingSlot> slots;  // ground ring, sized to the planet's slot count in initWorld

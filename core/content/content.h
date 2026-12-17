@@ -340,6 +340,7 @@ struct EnemyDef {
   float landDamage = 0.0f;       // flat value for non-layered units
   bool flatLandDamage = false;   // true: use landDamage, else per layer
   float bounty = 0.0f;
+  float xp = 0.0f;  // M5.6: XP paid when killed by damage ("xp"; defaults to the bounty)
   uint32_t traits = 0;
   bool shadowCaster = false;
   bool hpBar = false;
@@ -599,6 +600,19 @@ struct EnrageRulesDef {
   float toughnessMultPerWave = 1.0f;
 };
 
+// M5.6 XP and level-ups (rules.json "xp", optional; without "toNext" there is
+// no levelling). Kills pay EnemyDef::xp x killMult, a destroyed enemy planet
+// pays planetKill. Level L -> L + 1 needs toNext[L - 1] XP; past the table
+// each step needs the last one x growth (compounding). Every skillPointEvery-th
+// level-up also earns a weapon skill point (M5.1 spends them).
+struct XpRulesDef {
+  float killMult = 1.0f;
+  float planetKill = 0.0f;
+  std::vector<float> toNext;
+  float growth = 1.25f;
+  int skillPointEvery = 2;
+};
+
 struct RulesDef {  // content/rules.json: global tunables
   int tickRate = 30;
   float killBounty = 1.0f;  // multiplier on EnemyDef::bounty
@@ -630,6 +644,44 @@ struct RulesDef {  // content/rules.json: global tunables
   int scoutWaves = 3;
   EndlessRulesDef endless;  // M4.4
   EnrageRulesDef enrage;    // M4.7
+  XpRulesDef xp;            // M5.6
+};
+
+// --- M5.6 level-up cards (content/cards/*.json) -------------------------------
+// A level-up offers kCardOfferSize cards drawn by weight from the seeded card
+// stream; the player picks one (PickCard). Effects are generic stat modifiers:
+// building stats multiply the slot multipliers recomputeLayout derives (only
+// for buildings matching `kinds` / `building`), world stats are read by the
+// systems that use them (World::cardMods), Stardust and PlanetHp apply once per
+// pick. No card id appears in engine code.
+enum class CardStat : uint8_t { Damage, FireRate, Range, Income, BeamWidth, PlanetHp, Stardust, Count };
+inline constexpr int kCardOfferSize = 3;
+inline constexpr int kMaxCardStacks = 50;
+inline constexpr uint32_t kMaxCards = 256;
+
+struct CardEffect {
+  CardStat stat = CardStat::Damage;
+  ModOp op = ModOp::Mul;  // building stats and BeamWidth: Mul; PlanetHp, Stardust: Add
+  float value = 1.0f;     // per stack
+  uint32_t kinds = ~0u;   // building stats: bit per BuildingKind it affects
+  int building = kNoIndex;  // building stats: only this building (index), else every kind in `kinds`
+};
+
+struct CardDef {
+  std::string id;
+  std::string name;
+  std::string text;      // what the card does, shown on the card
+  float weight = 1.0f;   // draw weight while eligible
+  int maxStacks = 1;     // 0 = unlimited
+  bool evolution = false;  // drawn only once its prerequisites were met (sticky unlock)
+  std::vector<CardEffect> effects;
+  struct Need {
+    int card = kNoIndex;  // index into ContentDB::cards
+    int stacks = 1;       // stacks the player must hold (that card's maxStacks for "max")
+  };
+  std::vector<Need> requiresCards;
+  std::vector<int> requiresBuildings;  // building indices that must stand on the planet
+  bool hasRequirements() const { return !requiresCards.empty() || !requiresBuildings.empty(); }
 };
 
 struct ContentDB {
@@ -642,6 +694,7 @@ struct ContentDB {
   std::vector<WaveSetDef> waveSets;
   std::vector<FallingDef> falling;  // M2.10
   std::vector<EnemyPlanetDef> enemyPlanets;  // M4.2
+  std::vector<CardDef> cards;                // M5.6
 
   // id -> index, kNoIndex when unknown.
   int planet_index(const std::string& id) const { return lookup(planetIds, id); }
@@ -651,6 +704,7 @@ struct ContentDB {
   int wave_set_index(const std::string& id) const { return lookup(waveSetIds, id); }
   int falling_index(const std::string& id) const { return lookup(fallingIds, id); }  // M2.10
   int enemy_planet_index(const std::string& id) const { return lookup(enemyPlanetIds, id); }  // M4.2
+  int card_index(const std::string& id) const { return lookup(cardIds, id); }  // M5.6
 
   // Enemy indices from `enemy` down its popsInto chain, itself first
   // (drifter_green -> {green, blue, red}). Empty for an invalid index.
@@ -664,6 +718,7 @@ struct ContentDB {
   std::unordered_map<std::string, int> planetIds, sunIds, buildingIds, enemyIds, waveSetIds;
   std::unordered_map<std::string, int> fallingIds;  // M2.10
   std::unordered_map<std::string, int> enemyPlanetIds;  // M4.2
+  std::unordered_map<std::string, int> cardIds;         // M5.6
 
  private:
   static int lookup(const std::unordered_map<std::string, int>& m, const std::string& id) {

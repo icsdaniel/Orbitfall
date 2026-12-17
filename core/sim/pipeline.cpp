@@ -1,6 +1,7 @@
 #include "sim/pipeline.h"
 
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/falling.h"
 #include "systems/sectors.h"
 #include "systems/siege.h"
@@ -52,6 +53,7 @@ Pipeline defaultPipeline() {
   p.add("drills", drills);  // M2.7: before income, so overheated drills do not earn
   p.add("income", income);
   p.add("abilities", abilities);  // M2.6: active ability timers (light-charged)
+  p.add("levels", levels);        // M5.6: XP level-ups, evolution unlocks, card offers between waves
   p.add("cleanup", cleanup);
   p.add("waveFlow", waveFlow);
   p.add("advanceClock", advanceClock);

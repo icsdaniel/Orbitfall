@@ -53,7 +53,7 @@ bool isShaded(const ShadeInterval* v, uint32_t count, float y) {
 uint32_t shadeIntervalAngles(const World& world, float* out, uint32_t maxPairs) {
   if (world.planet == nullptr || world.sun == nullptr) return 0;
   const float radius = world.planet->radius;
-  const float half = 0.5f * world.sun->beamWidth < radius ? 0.5f * world.sun->beamWidth : radius;
+  const float half = 0.5f * world.beamWidth() < radius ? 0.5f * world.beamWidth() : radius;
   uint32_t n = 0;
   for (uint32_t i = 0; i < world.shadeCount && n < maxPairs; ++i) {
     const float lo = world.shade[i].lo > -half ? world.shade[i].lo : -half;
@@ -72,7 +72,7 @@ float eclipserOffset(const World& world, float casterRadius) {
 
 float eclipserOffsetAt(const World& world, float casterRadius, float sunBearing) {
   if (world.content == nullptr || world.planet == nullptr || world.sun == nullptr) return 0.0f;
-  const float radius = world.planet->radius, width = world.sun->beamWidth;
+  const float radius = world.planet->radius, width = world.beamWidth();
   const uint32_t n = world.siteCount();
   const float span = 2.0f * casterRadius;
 

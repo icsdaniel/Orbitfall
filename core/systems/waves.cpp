@@ -172,7 +172,7 @@ WaveForecast forecastWave(const World& world, size_t index, bool exact, bool ico
     if (!exact || !ghosts || !def.shadowCaster || !def.hasHover || world.sun == nullptr) continue;
     // Ghost arc per unit: the sun where its path puts it when the unit
     // reaches its hover point, and the shadow it would park there.
-    const float half = 0.5f * world.sun->beamWidth < radius ? 0.5f * world.sun->beamWidth : radius;
+    const float half = 0.5f * world.beamWidth() < radius ? 0.5f * world.beamWidth() : radius;
     for (int unit = 0; unit < units; ++unit) {
       const float travel = def.speed > 0.0f
                                ? (def.hover.spawnRadius - def.hover.hoverRadius) / def.speed

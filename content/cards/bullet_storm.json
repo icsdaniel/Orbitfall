@@ -1,0 +1,13 @@
+{
+  "id": "bullet_storm",
+  "name": "Bullet Storm",
+  "text": "Evolution: Gatlings fire 25% faster and deal 10% more damage.",
+  "weight": 12,
+  "maxStacks": 1,
+  "evolution": true,
+  "requires": { "cards": [{ "card": "rapid_fire", "stacks": "max" }], "buildings": ["gatling"] },
+  "effects": [
+    { "stat": "fireRate", "mul": 1.25, "building": "gatling" },
+    { "stat": "damage", "mul": 1.1, "building": "gatling" }
+  ]
+}

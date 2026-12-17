@@ -1,4 +1,5 @@
 #include "systems/sectors.h"
+#include "systems/cards.h"
 
 #include <cmath>
 
@@ -108,6 +109,7 @@ float damageEnemyPlanet(World& world, uint32_t index, float amount, float fromX,
     const float reward = world.content != nullptr ? world.content->enemyPlanets[static_cast<size_t>(p.def)].reward : 0.0f;
     world.emit(EventType::EnemyPlanetDestroyed, static_cast<int32_t>(index), p.def, p.x, p.y, reward);
     if (reward > 0.0f) addStardust(world, reward);
+    if (world.content != nullptr) gainXp(world, world.content->rules.xp.planetKill);  // M5.6
     checkSectorVictory(world);
   }
   return absorbed + taken;

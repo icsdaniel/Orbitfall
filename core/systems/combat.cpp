@@ -7,6 +7,7 @@
 #include "sim/mathx.h"
 #include "sim/world.h"
 #include "systems/buildings.h"
+#include "systems/cards.h"
 #include "systems/enemies.h"
 #include "systems/focus.h"
 #include "systems/systems.h"
@@ -240,6 +241,7 @@ bool damageEnemy(World& world, uint32_t i, float damage, DamageType type, float 
       const float bounty = def.bounty * db.rules.killBounty;
       world.emit(EventType::EnemyKilled, e.type[i], e.lane[i], e.posX[i], e.posY[i], bounty);
       if (bounty > 0.0f) addStardust(world, bounty);
+      gainXp(world, def.xp * db.rules.xp.killMult);  // M5.6
       return true;
     }
     const EnemyDef& next = db.enemies[static_cast<size_t>(def.popsInto)];

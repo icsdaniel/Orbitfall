@@ -2,6 +2,7 @@
 
 #include "sim/mathx.h"
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/focus.h"
 #include "systems/upgrades.h"
 
@@ -119,6 +120,7 @@ void recomputeLayout(World& world) {
     b.shieldDamageMult = finish(b.shieldDamageMult);       // M2.6
     b.detect = clampf(b.detect, 0.0f, 1.0f);               // M2.6: a fraction
     if (world.siteElevated(s)) b.rangeMult *= 1.0f + db.rules.elevatedRangeBonus;
+    applyCardBuildingMods(world, b);  // M5.6: level-up card stat modifiers
   }
   solveFocus(world);  // M2.11: ranges (and the towers standing) may have changed
 }

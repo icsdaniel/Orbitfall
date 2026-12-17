@@ -1,0 +1,8 @@
+{
+  "id": "solar_cells",
+  "name": "Solar Cells",
+  "text": "Solar panels earn 10% more in the beam.",
+  "weight": 10,
+  "maxStacks": 5,
+  "effects": [{ "stat": "income", "mul": 1.1, "kinds": ["panel"] }]
+}

@@ -204,7 +204,8 @@ TEST_CASE("M4.7 sector sets: sensible wins inside the pacing target, the control
     CHECK(orbitfall_bots::play(db, Strategy::Never, options).phase == Phase::Lost);
     const orbitfall_bots::RunResult still = orbitfall_bots::play(db, Strategy::NeverRotate, options);
     CHECK(still.phase == Phase::Lost);
-    // Never sieging, it falls within a few waves of the enrage, not dozens later.
-    CHECK(still.wavesPlayed <= static_cast<uint32_t>(db.rules.enrage.afterWaves) + 8u);
+    // Never sieging, it falls within a few waves of the enrage, not dozens
+    // later (M5.6: level-up cards hold it a wave or two longer: +10, was +8).
+    CHECK(still.wavesPlayed <= static_cast<uint32_t>(db.rules.enrage.afterWaves) + 10u);
   }
 }

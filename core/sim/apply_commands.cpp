@@ -3,6 +3,7 @@
 #include "sim/pipeline.h"
 #include "sim/world.h"
 #include "systems/buildings.h"
+#include "systems/cards.h"
 #include "systems/endless.h"
 #include "systems/sectors.h"
 #include "systems/towers.h"
@@ -83,6 +84,9 @@ void apply(World& world, const Command& c) {
         world.emit(EventType::CommandRejected, -1, static_cast<int32_t>(RejectReason::WrongPhase),
                    static_cast<float>(static_cast<int>(c.type)));
       }
+      break;
+    case CommandType::PickCard:  // M5.6
+      if (!runOver(world, c)) pickCard(world, c.id, c.slot);
       break;
     case CommandType::StartWave:
       if (world.content != nullptr && !startWave(world)) {

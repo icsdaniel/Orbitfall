@@ -42,6 +42,11 @@ enum class EventType : uint8_t {
   EnemyPlanetScouted,    // M4.3: a = enemy planet index, b = last 0-based wave whose counts show
   ChildrenLaunched,      // M4.5: a = Carrier's enemy type, b = 1 when released on its death, x/y, value = children spawned
   EnemyMoonDestroyed,    // M4.6: a = enemy planet index, b = moon index, x/y = where, value = moons left
+  // M5.6 XP and cards (systems/cards.h):
+  LevelUp,       // a = new level, b = skill points earned by it (M5.1 hook), value = XP to the next level
+  CardOffered,   // a = cards on offer, b = level-ups still queued
+  CardPicked,    // a = card index, b = stacks held now
+  CardUnlocked,  // a = card index (its prerequisites were met: evolutions enter the draw)
   Count
 };
 
@@ -61,6 +66,8 @@ enum class RejectReason : int32_t {
   SupportsElevated,  // selling a foundation that carries an elevated building
   UpgradeBlocked,   // M2.2: no such path, top tier reached, or capped by the other path
   ActiveNotReady,   // M2.6: the active ability is running or cooling down
+  NoCardOffer,      // M5.6: PickCard with no offer open
+  InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer
 };
 
 // Generic payload; each emitting system documents which fields it fills.
