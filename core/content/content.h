@@ -162,17 +162,6 @@ struct BeamDef {
   float channelFloor = 0.2f;
 };
 
-// M2.6: an active ability fired by the ActivateBuilding command. It lasts
-// `seconds` and multiplies damage by `damageMult`; it then needs `cooldown`
-// seconds, counted rules.lightChargeMult times faster while the site is lit
-// and unshaded (light-charged actives, PLAN 5.4).
-struct ActiveDef {
-  std::string id;  // "overcharge"
-  std::string name;
-  float cooldown = 0.0f;
-  float seconds = 0.0f;
-  float damageMult = 1.0f;
-};
 
 struct FalloffPoint {
   float t = 0.0f;     // distance as a fraction of range, 0..1
@@ -215,6 +204,29 @@ struct StatModifier {
   UpgradeStat stat = UpgradeStat::Damage;
   ModOp op = ModOp::Mul;
   float value = 1.0f;  // Arc + Add is in radians in memory (degrees in JSON)
+};
+
+// M2.6: an active ability fired by the ActivateBuilding command. It lasts
+// `seconds` and multiplies damage by `damageMult`; it then needs `cooldown`
+// seconds, counted rules.lightChargeMult times faster while the site is lit
+// and unshaded (light-charged actives, PLAN 5.4).
+//
+// M5.3 generalises it (tower actives): `kind` Boost (default) applies
+// `damageMult` and `mods` (damage, fireRate, splash, slow, pierce; same maths
+// as upgrade tiers, on top of them) for `seconds`; kind Pulse also hits every
+// living enemy within the tower's range once, when fired, for `pulseDamage`
+// (the tower's damage type) and slows it by `pulseSlow` for `seconds`.
+enum class ActiveKind : uint8_t { Boost, Pulse };
+struct ActiveDef {
+  std::string id;  // "overcharge"
+  std::string name;
+  ActiveKind kind = ActiveKind::Boost;
+  float cooldown = 0.0f;
+  float seconds = 0.0f;
+  float damageMult = 1.0f;
+  std::vector<StatModifier> mods;  // M5.3: while active
+  float pulseDamage = 0.0f;        // M5.3: Pulse only
+  float pulseSlow = 0.0f;
 };
 
 struct UpgradeTierDef {

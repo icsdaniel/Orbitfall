@@ -67,7 +67,12 @@ UpgradePreview upgradePreview(const RulesDef& rules, const BuildingDef& def,
 
 // What a standing building uses: effectiveStats times the slot's M2.1
 // multipliers (elevated range bonus, adjacency auras). No allocation.
+// M5.3: while the building's active runs (activeTime > 0) its damage is also
+// multiplied by activePower and its active's `mods` apply on top.
 BuildingStats slotStats(const BuildingDef& def, const BuildingSlot& b);
+// M5.3: what a running active does to `s` (activePower on damage, then mods:
+// (stat + adds) x muls). No allocation.
+void applyActive(const ActiveDef& active, BuildingStats& s);
 
 // The UpgradeBuilding command: pays for and applies the next tier of `path` on
 // the building in `slot` (a site, M2.1; any slot of a footprint means its anchor). Emits BuildingUpgraded (a = slot, b = path, x = new

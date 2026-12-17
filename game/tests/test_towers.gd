@@ -167,7 +167,7 @@ func test_overcharge_button_and_key_send_activate_building() -> void:
 		refused = refused or (str(event["type"]) == "CommandRejected" and int(event["b"]) == 12)
 	assert_bool(refused).is_true()
 	# A tower without an active shows no button.
-	sim.place_building(8, _index(sim.get_building_defs(), "gatling"), 0.0, 0)
+	sim.place_building(8, _index(sim.get_building_defs(), "railgun"), 0.0, 0)  # M5.3: Gatling has one now
 	game.planet_view.sync()
 	_tap_site(game, 8)
 	assert_bool(menu.active_button().visible).is_false()

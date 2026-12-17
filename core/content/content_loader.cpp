@@ -95,6 +95,7 @@ constexpr Named<UpgradeStat> kUpgradeStats[] = {
     {"activeCooldown", UpgradeStat::ActiveCooldown}, {"activePower", UpgradeStat::ActivePower},
     {"instability", UpgradeStat::Instability}, {"cooling", UpgradeStat::Cooling}};  // M2.7
 constexpr Named<ModOp> kModOps[] = {{"add", ModOp::Add}, {"mul", ModOp::Mul}};
+constexpr Named<ActiveKind> kActiveKinds[] = {{"boost", ActiveKind::Boost}, {"pulse", ActiveKind::Pulse}};  // M5.3
 // M5.1 weapons.
 constexpr Named<WeaponAim> kWeaponAims[] = {{"mount", WeaponAim::Mount}, {"free", WeaponAim::Free}};
 constexpr Named<WeaponStat> kWeaponStats[] = {
@@ -678,6 +679,45 @@ struct Loader {
     a.num("cooldown", b.active.cooldown, kPositive);
     a.num("seconds", b.active.seconds, kPositive);
     if (a.has("damageMult")) a.num("damageMult", b.active.damageMult, Range{1.0, false, 20.0});
+    // M5.3 tower actives: "kind": "boost" | "pulse", "mods" while active,
+    // "pulse": { "damage", "slow" } fired once on the enemies in range.
+    if (a.has("kind")) a.named("kind", kActiveKinds, b.active.kind);
+    const bool tower = b.kind == BuildingKind::Tower && b.hasProjectile;
+    if (a.has("mods")) {
+      if (const Value* mods = a.array("mods")) {
+        for (size_t m = 0; m < mods->array.size(); ++m) {
+          const Obj mo = a.element("mods", *mods, m);
+          if (!mo.valid()) continue;
+          StatModifier mod;
+          if (!mo.named("stat", kUpgradeStats, mod.stat) || !mo.named("op", kModOps, mod.op)) continue;
+          // Combat stats only: range and arc feed the focus solver, which
+          // runs on layout changes, not every tick.
+          const UpgradeStat st = mod.stat;
+          if (!tower || !(st == UpgradeStat::Damage || st == UpgradeStat::FireRate ||
+                          st == UpgradeStat::Splash || st == UpgradeStat::Slow ||
+                          st == UpgradeStat::Pierce)) {
+            mo.field_error("stat", "an active may only modify a tower's damage, fireRate, splash, slow or pierce");
+            continue;
+          }
+          double value = 0.0;
+          if (!mo.num("value", value, mod.op == ModOp::Mul ? kPositive : kAny)) continue;
+          mod.value = static_cast<float>(value);
+          b.active.mods.push_back(mod);
+        }
+      }
+    }
+    if (b.active.kind == ActiveKind::Pulse) {
+      if (!tower) a.field_error("kind", "a pulse active needs a tower with a projectile");
+      const Obj po = a.object("pulse");
+      if (po.valid()) {
+        if (po.has("damage")) po.num("damage", b.active.pulseDamage, kNonNeg);
+        if (po.has("slow")) po.num("slow", b.active.pulseSlow, kUnit);
+        if (!(b.active.pulseDamage > 0.0f) && !(b.active.pulseSlow > 0.0f))
+          po.field_error("damage", "a pulse needs damage or slow");
+      }
+    } else if (a.has("pulse")) {
+      a.field_error("pulse", "only a 'pulse' active takes a pulse block");
+    }
   }
 
   // "auras": [{ "stat", "amount", "radius", "affects": [kinds] }] (M2.1,
