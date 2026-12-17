@@ -11,6 +11,7 @@
 #include "sim/rng.h"
 #include "spatial/grid.h"
 #include "systems/shadows.h"
+#include "systems/weapons.h"
 
 namespace orbitfall {
 
@@ -270,6 +271,9 @@ struct World {
   float orbitClock = 0.0f;
   float orbitSpan = 0.0f;
   float enemyToughness = 1.0f;     // derived from waveLoop (not hashed): damage taken is divided by it
+
+  // --- M5.1 the player's active weapon and skill points (systems/weapons.h) ---
+  WeaponState weapon;
 
   // --- economy and buildings ---
   float stardust = 0.0f;

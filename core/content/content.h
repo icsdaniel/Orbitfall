@@ -599,6 +599,65 @@ struct EnrageRulesDef {
   float toughnessMultPerWave = 1.0f;
 };
 
+// --- M5.1 active weapons (content/weapons/*.json, DECISIONS Q26/Q27) ---------
+// The player's one weapon per run, picked before the first wave. It never
+// fires on its own (Q2): only the FireWeapon command fires it. Each shot uses
+// a charge; spent charges come back one at a time after `cooldown` seconds,
+// counted rules.lightChargeMult times faster while the weapon's mount is lit
+// and unshaded (Q25). A skill tree of kWeaponBranches branches of
+// kWeaponNodes nodes changes the stats: effective = (base + adds) x muls.
+inline constexpr int kWeaponBranches = 3;
+inline constexpr int kWeaponNodes = 4;
+// Mount: fires along the weapon mount's normal, so rotation aims it (Q9,
+// the Slingshot). Free: fires at any bearing the command names.
+enum class WeaponAim : uint8_t { Mount, Free };
+enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Count };
+inline constexpr int kWeaponStatCount = static_cast<int>(WeaponStat::Count);
+const char* weapon_stat_name(WeaponStat stat);  // JSON name ("cooldown")
+
+struct WeaponStats {
+  float v[kWeaponStatCount] = {};
+  float operator[](WeaponStat s) const { return v[static_cast<int>(s)]; }
+  float& operator[](WeaponStat s) { return v[static_cast<int>(s)]; }
+};
+
+struct WeaponModifier {
+  WeaponStat stat = WeaponStat::Damage;
+  ModOp op = ModOp::Mul;
+  float value = 1.0f;
+};
+
+struct WeaponNodeDef {
+  std::string id;
+  std::string name;
+  int cost = 1;  // skill points
+  std::vector<WeaponModifier> mods;
+};
+
+struct WeaponBranchDef {
+  std::string id;
+  std::string name;
+  std::vector<WeaponNodeDef> nodes;  // kWeaponNodes, unlocked in order
+};
+
+struct WeaponDef {
+  std::string id;
+  std::string name;
+  std::string description;
+  WeaponAim aim = WeaponAim::Mount;
+  DamageType damageType = DamageType::Kinetic;
+  WeaponStats base;  // charges is a whole number >= 1
+  std::vector<WeaponBranchDef> branches;  // kWeaponBranches
+  VisualDef visual;
+};
+
+// rules.json "weapons" (optional).
+struct WeaponRulesDef {
+  int skillPointEveryLevels = 2;  // Q27: one skill point every second level-up
+  float mount = -1.57079632679489662f;  // rad, planet-local angle of the weapon mount ("up" at rotation 0)
+  float minCooldown = 0.1f;             // seconds; upgrades never go below it
+};
+
 struct RulesDef {  // content/rules.json: global tunables
   int tickRate = 30;
   float killBounty = 1.0f;  // multiplier on EnemyDef::bounty
@@ -630,6 +689,7 @@ struct RulesDef {  // content/rules.json: global tunables
   int scoutWaves = 3;
   EndlessRulesDef endless;  // M4.4
   EnrageRulesDef enrage;    // M4.7
+  WeaponRulesDef weapons;   // M5.1
 };
 
 struct ContentDB {
@@ -642,6 +702,7 @@ struct ContentDB {
   std::vector<WaveSetDef> waveSets;
   std::vector<FallingDef> falling;  // M2.10
   std::vector<EnemyPlanetDef> enemyPlanets;  // M4.2
+  std::vector<WeaponDef> weapons;  // M5.1
 
   // id -> index, kNoIndex when unknown.
   int planet_index(const std::string& id) const { return lookup(planetIds, id); }
@@ -651,6 +712,7 @@ struct ContentDB {
   int wave_set_index(const std::string& id) const { return lookup(waveSetIds, id); }
   int falling_index(const std::string& id) const { return lookup(fallingIds, id); }  // M2.10
   int enemy_planet_index(const std::string& id) const { return lookup(enemyPlanetIds, id); }  // M4.2
+  int weapon_index(const std::string& id) const { return lookup(weaponIds, id); }  // M5.1
 
   // Enemy indices from `enemy` down its popsInto chain, itself first
   // (drifter_green -> {green, blue, red}). Empty for an invalid index.
@@ -664,6 +726,7 @@ struct ContentDB {
   std::unordered_map<std::string, int> planetIds, sunIds, buildingIds, enemyIds, waveSetIds;
   std::unordered_map<std::string, int> fallingIds;  // M2.10
   std::unordered_map<std::string, int> enemyPlanetIds;  // M4.2
+  std::unordered_map<std::string, int> weaponIds;  // M5.1
 
  private:
   static int lookup(const std::unordered_map<std::string, int>& m, const std::string& id) {

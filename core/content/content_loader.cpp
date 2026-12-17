@@ -95,6 +95,11 @@ constexpr Named<UpgradeStat> kUpgradeStats[] = {
     {"activeCooldown", UpgradeStat::ActiveCooldown}, {"activePower", UpgradeStat::ActivePower},
     {"instability", UpgradeStat::Instability}, {"cooling", UpgradeStat::Cooling}};  // M2.7
 constexpr Named<ModOp> kModOps[] = {{"add", ModOp::Add}, {"mul", ModOp::Mul}};
+// M5.1 weapons.
+constexpr Named<WeaponAim> kWeaponAims[] = {{"mount", WeaponAim::Mount}, {"free", WeaponAim::Free}};
+constexpr Named<WeaponStat> kWeaponStats[] = {
+    {"damage", WeaponStat::Damage}, {"cooldown", WeaponStat::Cooldown}, {"charges", WeaponStat::Charges},
+    {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash}};
 constexpr Named<uint32_t> kTraits[] = {
     {"camo", kTraitCamo},         {"armored", kTraitArmored},
     {"shielded", kTraitShielded}, {"fast", kTraitFast},
@@ -403,6 +408,15 @@ struct Loader {
         en.integer("afterWaves", r.enrage.afterWaves, Range{0.0, false, 10000.0});
         en.num("countMultPerWave", r.enrage.countMultPerWave, Range{1.0, false, 10.0});
         en.num("toughnessMultPerWave", r.enrage.toughnessMultPerWave, Range{1.0, false, 10.0});
+      }
+    }
+    if (o.has("weapons")) {  // M5.1 { "skillPointEveryLevels", "mountDeg", "minCooldown" }
+      const Obj wr = o.object("weapons");
+      if (wr.valid()) {
+        if (wr.has("skillPointEveryLevels"))
+          wr.integer("skillPointEveryLevels", r.weapons.skillPointEveryLevels, Range{1.0, false, 100.0});
+        if (wr.has("mountDeg")) wr.angle("mountDeg", r.weapons.mount, Range{-360.0, false, 360.0});
+        if (wr.has("minCooldown")) wr.num("minCooldown", r.weapons.minCooldown, kPositive);
       }
     }
   }
@@ -972,6 +986,81 @@ struct Loader {
     if (o.has("spawnRadius")) o.num("spawnRadius", f.spawnRadius, kPositive);
     read_visual(o, f.visual, true);
     db.falling.push_back(std::move(f));
+  }
+
+  // M5.1: content/weapons/<id>.json. { "id", "name", "description", "aim":
+  // "mount" | "free", "damageType", "stats": { "damage", "cooldown", "charges",
+  // "range", "splash" }, "branches": [3 x { "id", "name", "nodes": [4 x { "id",
+  // "name", "cost" (skill points, default 1), "mods": [{ "stat", "op", "value" }] }] }],
+  // "visual": { "color" } }.
+  void read_weapon(const Obj& o, const std::string& stem) {
+    WeaponDef w;
+    if (!read_id(o, stem, db.weaponIds, db.weapons.size(), w.id)) return;
+    w.name = w.id;
+    if (o.has("name")) o.str("name", w.name);
+    if (o.has("description")) o.str("description", w.description);
+    o.named("aim", kWeaponAims, w.aim);
+    o.named("damageType", kDamageTypes, w.damageType);
+    const Obj st = o.object("stats");
+    if (st.valid()) {
+      st.num("damage", w.base[WeaponStat::Damage], kPositive);
+      st.num("cooldown", w.base[WeaponStat::Cooldown], kPositive);
+      int charges = 1;
+      if (st.integer("charges", charges, Range{1.0, false, 20.0})) w.base[WeaponStat::Charges] = static_cast<float>(charges);
+      st.num("range", w.base[WeaponStat::Range], kPositive);
+      if (st.has("splash")) st.num("splash", w.base[WeaponStat::Splash], kNonNeg);
+    }
+    if (const Value* branches = o.array("branches")) {
+      if (branches->array.size() != static_cast<size_t>(kWeaponBranches))
+        o.field_error("branches", "a weapon has exactly " + std::to_string(kWeaponBranches) + " branches, got " +
+                                      std::to_string(branches->array.size()));
+      for (size_t i = 0; i < branches->array.size(); ++i) {
+        const Obj bo = o.element("branches", *branches, i);
+        if (!bo.valid()) continue;
+        WeaponBranchDef branch;
+        bo.str("id", branch.id);
+        branch.name = branch.id;
+        if (bo.has("name")) bo.str("name", branch.name);
+        if (const Value* nodes = bo.array("nodes")) {
+          if (nodes->array.size() != static_cast<size_t>(kWeaponNodes))
+            bo.field_error("nodes", "a branch has exactly " + std::to_string(kWeaponNodes) + " nodes, got " +
+                                        std::to_string(nodes->array.size()));
+          for (size_t k = 0; k < nodes->array.size(); ++k) {
+            const Obj no = bo.element("nodes", *nodes, k);
+            if (!no.valid()) continue;
+            WeaponNodeDef node;
+            no.str("id", node.id);
+            node.name = node.id;
+            if (no.has("name")) no.str("name", node.name);
+            if (no.has("cost")) no.integer("cost", node.cost, Range{1.0, false, 10.0});
+            if (const Value* mods = no.array("mods")) {
+              if (mods->array.empty()) no.field_error("mods", "a node needs at least one modifier");
+              for (size_t m = 0; m < mods->array.size(); ++m) {
+                const Obj mo = no.element("mods", *mods, m);
+                if (!mo.valid()) continue;
+                WeaponModifier mod;
+                if (!mo.named("stat", kWeaponStats, mod.stat) || !mo.named("op", kModOps, mod.op)) continue;
+                double value = 0.0;
+                if (!mo.num("value", value, mod.op == ModOp::Mul ? kPositive : kAny)) continue;
+                if (mod.stat == WeaponStat::Charges && (mod.op != ModOp::Add || value != std::floor(value))) {
+                  mo.field_error("value", "'charges' takes whole-number 'add' modifiers only");
+                  continue;
+                }
+                mod.value = static_cast<float>(value);
+                node.mods.push_back(mod);
+              }
+            }
+            branch.nodes.push_back(std::move(node));
+          }
+        }
+        w.branches.push_back(std::move(branch));
+      }
+    }
+    if (o.has("visual")) {
+      const Obj v = o.object("visual");
+      if (v.valid() && v.has("color")) v.str("color", w.visual.color);
+    }
+    db.weapons.push_back(std::move(w));
   }
 
   // M4.2: content/enemy_planets/<id>.json.
@@ -1553,6 +1642,12 @@ const char* damage_type_name(DamageType type) {
   return "";
 }
 
+const char* weapon_stat_name(WeaponStat stat) {  // M5.1
+  for (const auto& ws : kWeaponStats)
+    if (ws.value == stat) return ws.name;
+  return "";
+}
+
 bool load_content_from_strings(const std::map<std::string, std::string>& files, ContentDB& out,
                                std::vector<std::string>& errors) {
   const size_t errorsBefore = errors.size();
@@ -1591,6 +1686,8 @@ bool load_content_from_strings(const std::map<std::string, std::string>& files, 
       loader.read_falling(o, stem);
     } else if (category == "enemy_planets") {  // M4.2
       loader.read_enemy_planet(o, stem);
+    } else if (category == "weapons") {  // M5.1
+      loader.read_weapon(o, stem);
     } else {
       errors.push_back(kv.first + ": unknown content category '" + category + "'");
     }

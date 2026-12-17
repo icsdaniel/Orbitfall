@@ -42,6 +42,11 @@ enum class EventType : uint8_t {
   EnemyPlanetScouted,    // M4.3: a = enemy planet index, b = last 0-based wave whose counts show
   ChildrenLaunched,      // M4.5: a = Carrier's enemy type, b = 1 when released on its death, x/y, value = children spawned
   EnemyMoonDestroyed,    // M4.6: a = enemy planet index, b = moon index, x/y = where, value = moons left
+  // M5.1 active weapons (systems/weapons.h):
+  WeaponSelected,      // a = weapon index
+  WeaponFired,         // a = weapon, b = enemy type hit (-1 = none), x/y = end of the shot, value = damage dealt
+  WeaponNodeUnlocked,  // a = branch, b = node, x = weapon, value = skill points left
+  SkillPointsGranted,  // a = unspent points, b = granted over the run, value = points just granted
   Count
 };
 
@@ -61,6 +66,7 @@ enum class RejectReason : int32_t {
   SupportsElevated,  // selling a foundation that carries an elevated building
   UpgradeBlocked,   // M2.2: no such path, top tier reached, or capped by the other path
   ActiveNotReady,   // M2.6: the active ability is running or cooling down
+  NoWeapon,         // M5.1: a weapon command before a weapon was picked
 };
 
 // Generic payload; each emitting system documents which fields it fills.

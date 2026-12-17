@@ -1,0 +1,27 @@
+{
+  "id": "slingshot", "name": "Slingshot",
+  "description": "Flings a heavy stone straight up from the planet. Turn the planet to aim it.",
+  "aim": "mount", "damageType": "kinetic",
+  "stats": {"damage": 8, "cooldown": 6, "charges": 1, "range": 450, "splash": 0},
+  "branches": [
+    { "id": "power", "name": "Power", "nodes": [
+      {"id": "heavy_stone", "name": "Heavy Stone", "cost": 1, "mods": [{"stat": "damage", "op": "add", "value": 2}]},
+      {"id": "iron_core", "name": "Iron Core", "cost": 1, "mods": [{"stat": "damage", "op": "mul", "value": 1.25}]},
+      {"id": "boulder", "name": "Boulder", "cost": 1, "mods": [{"stat": "splash", "op": "add", "value": 16}]},
+      {"id": "meteor_sling", "name": "Meteor Sling", "cost": 2, "mods": [{"stat": "damage", "op": "mul", "value": 1.5}]}
+    ] },
+    { "id": "elastic", "name": "Elastic", "nodes": [
+      {"id": "taut_band", "name": "Taut Band", "cost": 1, "mods": [{"stat": "cooldown", "op": "mul", "value": 0.9}]},
+      {"id": "double_pouch", "name": "Double Pouch", "cost": 1, "mods": [{"stat": "charges", "op": "add", "value": 1}]},
+      {"id": "quick_draw", "name": "Quick Draw", "cost": 1, "mods": [{"stat": "cooldown", "op": "mul", "value": 0.85}]},
+      {"id": "triple_pouch", "name": "Triple Pouch", "cost": 2, "mods": [{"stat": "charges", "op": "add", "value": 1}]}
+    ] },
+    { "id": "reach", "name": "Reach", "nodes": [
+      {"id": "long_arm", "name": "Long Arm", "cost": 1, "mods": [{"stat": "range", "op": "mul", "value": 1.15}]},
+      {"id": "high_arc", "name": "High Arc", "cost": 1, "mods": [{"stat": "range", "op": "add", "value": 60}]},
+      {"id": "scatter_shot", "name": "Scatter Shot", "cost": 1, "mods": [{"stat": "splash", "op": "add", "value": 12}]},
+      {"id": "orbit_toss", "name": "Orbit Toss", "cost": 2, "mods": [{"stat": "range", "op": "mul", "value": 1.25}, {"stat": "damage", "op": "add", "value": 2}]}
+    ] }
+  ],
+  "visual": {"color": "weapon.slingshot"}
+}

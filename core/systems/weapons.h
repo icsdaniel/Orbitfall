@@ -1,0 +1,94 @@
+#pragma once
+// M5.1 active weapon framework (PLAN M5, DECISIONS Q2, Q9, Q25-Q27).
+//
+// One player weapon per run, picked before the first wave with the
+// SelectWeapon command; the pick is locked once the first wave runs. A weapon
+// NEVER fires on its own: only the FireWeapon command fires it (no
+// Autopilot, Q2). Each shot spends a charge; spent charges come back one at a
+// time after the cooldown, rules.lightChargeMult times faster while the
+// weapon's mount is lit and unshaded (Q25, like the Sun Lens' Overcharge).
+//
+// The mount sits at planet-local angle rules.weapons.mount (the planet's "up"
+// at rotation 0), so its world angle turns with the planet: a "mount" weapon
+// (the Slingshot, Q9) fires along it and rotation aims it; a "free" weapon
+// fires at the bearing the command names.
+//
+// The generic fire path (until M5.2/M5.8/M5.9 give each archetype its own
+// behaviour): an instant radial shot from the surface at the bearing out to
+// `range`; the first enemy disc on it is hit for `damage` (soft-counter
+// multipliers apply), with `splash` > 0 every enemy disc within that radius
+// of the impact point.
+//
+// Skill points (Q27): grantSkillPoints is the hook the level system (M5.6)
+// calls; weaponLevelUp grants one every rules.weapons.skillPointEveryLevels
+// level-ups. Each weapon has a tree of kWeaponBranches x kWeaponNodes nodes,
+// unlocked in order within a branch, each costing its `cost` in points.
+#include <cstdint>
+
+#include "content/content.h"
+
+namespace orbitfall {
+
+struct World;
+struct Hasher;
+
+inline constexpr uint32_t kMaxWeaponShots = 8;  // FireWeapon commands resolved in one tick
+
+struct WeaponState {
+  int16_t def = -1;     // index into ContentDB::weapons, -1 = none picked
+  bool locked = false;  // the first wave ran: the pick lasts the run
+  uint8_t nodes[kWeaponBranches] = {};  // unlocked nodes per branch (in order)
+  uint32_t skillPoints = 0;    // unspent
+  uint32_t pointsGranted = 0;  // over the run
+  uint8_t charges = 0;         // shots ready
+  float recharge = 0.0f;       // seconds at 1x until the next charge; 0 while full
+  uint32_t shotsFired = 0;     // over the run
+  // Shots accepted this tick, resolved by the weapons system after the grid
+  // is rebuilt (world bearings).
+  uint8_t pending = 0;
+  float pendingBearing[kMaxWeaponShots] = {};
+  bool lit = false;  // derived each tick (not hashed): mount lit and unshaded
+};
+
+// Effective stats of `def` with `nodes` unlocked per branch:
+// (base + adds) x muls; charges rounded and >= 1; cooldown >= minCooldown.
+WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCooldown);
+// The run's weapon now (zeros without a pick).
+WeaponStats weaponStats(const World& world);
+// World angle of the weapon mount (turns with the planet).
+float weaponMountAngle(const World& world);
+// The mount is inside the sun beam and not in an enemy's shadow.
+bool weaponMountLit(const World& world);
+
+// Commands (all emit CommandRejected on refusal; x = CommandType).
+// SelectWeapon: before the first wave only (WrongPhase after); InvalidBuilding
+// for an unknown index. Emits WeaponSelected {a: weapon}. Charges start full.
+bool selectWeapon(World& world, int32_t weapon);
+// FireWeapon: during a wave only; NoWeapon without a pick; ActiveNotReady with
+// no charge left (value = seconds to the next). `bearing` (world rad) is used
+// by free-aim weapons only. The shot resolves later in the same tick and
+// emits WeaponFired {a: weapon, b: enemy type hit or -1, x/y: end point,
+// value: damage dealt}.
+bool fireWeapon(World& world, float bearing);
+// UnlockWeaponNode: `node` must be the next locked node of `branch`
+// (NotAllowed otherwise); Unaffordable (value = cost) without the points.
+// Emits WeaponNodeUnlocked {a: branch, b: node, x: weapon, value: points left}.
+bool unlockWeaponNode(World& world, int32_t branch, int32_t node);
+
+// Level-system hooks (M5.6). Adds `count` skill points; emits
+// SkillPointsGranted {a: unspent, b: granted over the run, value: count}.
+void grantSkillPoints(World& world, uint32_t count);
+// Call once per level-up with the number of level-ups so far (this one
+// included, so the first level-up passes 1): grants one point on every
+// rules.weapons.skillPointEveryLevels-th. Returns true when it granted one.
+bool weaponLevelUp(World& world, uint32_t levelUps);
+
+// Pipeline system, after spatialRebuild: light state, recharge, pick lock,
+// and the shots fired this tick.
+void weapons(World& world, float dt);
+
+// Feeds the weapon state into the world hash (only once a weapon or a skill
+// point exists, so older runs keep their hashes).
+void hashWeapon(const World& world, Hasher& h);
+
+}  // namespace orbitfall
