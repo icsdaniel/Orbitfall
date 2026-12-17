@@ -90,7 +90,7 @@ class SimServer : public Node {
   int64_t get_wave_count() const { return statics_.waveCount; }
   float get_stardust() const { return curr_->stardust; }
   float get_planet_hp() const { return curr_->planetHp; }
-  float get_planet_hp_max() const { return statics_.planetHpMax; }
+  float get_planet_hp_max() const { return curr_->planetHpMax > 0.0f ? curr_->planetHpMax : statics_.planetHpMax; }
   float get_time_scale() const { return curr_->timeScale; }
   float get_planet_radius() const { return statics_.planetRadius; }
   float get_planet_rotation() const;
@@ -281,6 +281,18 @@ class SimServer : public Node {
   PackedFloat32Array get_siege_shells() const;
   // ContinueEndless command (only accepted in Phase::Won).
   void continue_endless();
+  // --- M5.6 XP and level-up cards ---
+  // PickCard command: takes card `choice` (0-based) of the open offer. Emits
+  // CardPicked {a: card, b: stacks} or CommandRejected {b: 13 NoCardOffer,
+  // 14 InvalidChoice}; LevelUp {a: level, b: skill points it earned},
+  // CardOffered {a: cards, b: level-ups queued}, CardUnlocked {a: card}.
+  void pick_card(int64_t choice);
+  // {level, xp, xp_to_next, xp_frac, pending (level-ups not offered yet; offers
+  // open between waves), skill_points, offer: [card dict + choice]}.
+  Dictionary get_level_state() const;
+  // Every card: {index, id, name, text, weight, max_stacks, evolution, stacks,
+  // unlocked, requires: PackedStringArray}.
+  TypedArray<Dictionary> get_card_defs() const;
   // Times the waves have looped (0 = first pass) and whether the run is in endless.
   Dictionary get_enrage();  // M4.7
   int64_t get_wave_loop() const { return static_cast<int64_t>(curr_->waveLoop); }
@@ -317,6 +329,7 @@ class SimServer : public Node {
   void rebuild_colors();
   void reset_run_state();
   void rebuild_statics();
+  Dictionary card_dict(int index) const;  // M5.6
   // Seconds the drawn frame lies behind the latest tick; 0 while the sim is frozen.
   float back_seconds() const { return curr_->running ? curr_->dt * (1.0f - alpha_) : 0.0f; }
 

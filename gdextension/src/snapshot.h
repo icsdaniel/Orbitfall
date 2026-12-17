@@ -18,6 +18,7 @@
 
 #include "sim/render_snapshot.h"
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/enemies.h"
 #include "systems/combat.h"
 #include "systems/falling.h"
@@ -177,6 +178,14 @@ struct Snapshot {
   std::vector<float> siegeShells;  // x, y, vx, vy per shell in flight
   uint32_t waveLoop = 0;
   bool endless = false;
+  // --- M5.6 XP and cards ---
+  float planetHpMax = 0.0f;  // cards may raise it mid-run
+  float xp = 0.0f, xpToNext = 0.0f;
+  uint32_t level = 1, pendingLevels = 0, skillPoints = 0;
+  int32_t cardOffer[orbitfall::kCardOfferSize] = {-1, -1, -1};
+  int32_t cardOfferCount = 0;
+  std::vector<int32_t> cardStacks;   // per card
+  std::vector<int32_t> cardUnlocked;  // per card, 0/1
 };
 
 namespace detail {
@@ -241,7 +250,7 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   }
 
   s.sunBearing = w.sunBearing;
-  s.beamWidth = w.sun ? w.sun->beamWidth : 0.0f;
+  s.beamWidth = w.beamWidth();
   s.beamStrength = w.beamStrength;
   s.beamDimming = w.beamDimming;  // M4.2
   s.enemyPlanetCount = w.enemyPlanetCount;
@@ -275,6 +284,17 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   }
   s.waveLoop = w.waveLoop;
   s.endless = w.endless;
+  // M5.6
+  s.planetHpMax = w.planetHpMax;
+  s.xp = w.xp;
+  s.xpToNext = w.content != nullptr ? orbitfall::xpToNext(w.content->rules.xp, w.level) : 0.0f;
+  s.level = w.level;
+  s.pendingLevels = w.pendingLevels;
+  s.skillPoints = w.skillPoints;
+  s.cardOfferCount = w.cardOfferCount;
+  for (int i = 0; i < orbitfall::kCardOfferSize; ++i) s.cardOffer[i] = w.cardOffer[i];
+  s.cardStacks.assign(w.cardStacks.begin(), w.cardStacks.end());
+  s.cardUnlocked.assign(w.cardUnlocked.begin(), w.cardUnlocked.end());
   s.incomePerSecond = w.incomePerSecond;
   // M2.7
   s.drillIncomePerSecond = w.drillIncomePerSecond;

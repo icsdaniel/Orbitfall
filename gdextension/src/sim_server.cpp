@@ -51,7 +51,8 @@ const char* const kEventNames[] = {
     "EnemyPlanetDestroyed",  // M4.2
     "EnemyPlanetScouted",    // M4.3
     "ChildrenLaunched",      // M4.5
-    "EnemyMoonDestroyed"};   // M4.6
+    "EnemyMoonDestroyed",    // M4.6
+    "LevelUp", "CardOffered", "CardPicked", "CardUnlocked"};  // M5.6
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -238,6 +239,9 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_siege_hint"), &SimServer::get_siege_hint);
   ClassDB::bind_method(D_METHOD("get_siege_shells"), &SimServer::get_siege_shells);
   ClassDB::bind_method(D_METHOD("continue_endless"), &SimServer::continue_endless);
+  ClassDB::bind_method(D_METHOD("pick_card", "choice"), &SimServer::pick_card);  // M5.6
+  ClassDB::bind_method(D_METHOD("get_level_state"), &SimServer::get_level_state);
+  ClassDB::bind_method(D_METHOD("get_card_defs"), &SimServer::get_card_defs);
   ClassDB::bind_method(D_METHOD("get_wave_loop"), &SimServer::get_wave_loop);
   ClassDB::bind_method(D_METHOD("get_enrage"), &SimServer::get_enrage);  // M4.7
   ClassDB::bind_method(D_METHOD("is_endless"), &SimServer::is_endless);
@@ -1099,6 +1103,66 @@ PackedFloat32Array SimServer::get_siege_shells() const {
 }
 
 void SimServer::continue_endless() { queue(orbitfall::cmd::continueEndless(0)); }
+
+// --- M5.6 XP and cards ---
+void SimServer::pick_card(int64_t choice) {
+  // The card shown at that place now guards against a stale pick (InvalidChoice).
+  const int32_t expect = choice >= 0 && choice < curr_->cardOfferCount ? curr_->cardOffer[choice] : -1;
+  queue(orbitfall::cmd::pickCard(0, static_cast<int32_t>(choice), expect));
+}
+
+Dictionary SimServer::card_dict(int index) const {
+  Dictionary d;
+  if (!contentLoaded_ || index < 0 || static_cast<size_t>(index) >= content_.cards.size()) return d;
+  const orbitfall::CardDef& c = content_.cards[static_cast<size_t>(index)];
+  d["index"] = static_cast<int64_t>(index);
+  d["id"] = String(c.id.c_str());
+  d["name"] = String::utf8(c.name.c_str());
+  d["text"] = String::utf8(c.text.c_str());
+  d["weight"] = c.weight;
+  d["max_stacks"] = static_cast<int64_t>(c.maxStacks);
+  d["evolution"] = c.evolution;
+  const size_t i = static_cast<size_t>(index);
+  d["stacks"] = static_cast<int64_t>(i < curr_->cardStacks.size() ? curr_->cardStacks[i] : 0);
+  d["unlocked"] = !c.hasRequirements() || (i < curr_->cardUnlocked.size() && curr_->cardUnlocked[i] != 0);
+  PackedStringArray needs;  // "Rapid Fire 5/5", "Gatling built"
+  for (const orbitfall::CardDef::Need& n : c.requiresCards) {
+    const orbitfall::CardDef& o = content_.cards[static_cast<size_t>(n.card)];
+    needs.push_back(String::utf8(o.name.c_str()) + " x" + String::num_int64(n.stacks));
+  }
+  for (int b : c.requiresBuildings) {
+    const orbitfall::BuildingDef& o = content_.buildings[static_cast<size_t>(b)];
+    needs.push_back(String::utf8(o.name.c_str()) + " built");
+  }
+  d["requires"] = needs;
+  return d;
+}
+
+Dictionary SimServer::get_level_state() const {
+  const orbitfall_binding::Snapshot& s = *curr_;
+  Dictionary d;
+  d["level"] = static_cast<int64_t>(s.level);
+  d["xp"] = s.xp;
+  d["xp_to_next"] = s.xpToNext;
+  d["xp_frac"] = s.xpToNext > 0.0f ? (s.xp < s.xpToNext ? s.xp / s.xpToNext : 1.0f) : 0.0f;
+  d["pending"] = static_cast<int64_t>(s.pendingLevels);  // level-ups not offered yet
+  d["skill_points"] = static_cast<int64_t>(s.skillPoints);
+  Array offer;
+  for (int i = 0; i < s.cardOfferCount; ++i) {
+    Dictionary c = card_dict(s.cardOffer[i]);
+    c["choice"] = static_cast<int64_t>(i);
+    offer.push_back(c);
+  }
+  d["offer"] = offer;
+  return d;
+}
+
+TypedArray<Dictionary> SimServer::get_card_defs() const {
+  TypedArray<Dictionary> out;
+  if (!contentLoaded_) return out;
+  for (size_t i = 0; i < content_.cards.size(); ++i) out.push_back(card_dict(static_cast<int>(i)));
+  return out;
+}
 
 void SimServer::debug_damage_enemy_planet(int64_t index, float amount) {
   queue(orbitfall::cmd::debugDamageEnemyPlanet(0, static_cast<int32_t>(index), amount));

@@ -1692,6 +1692,9 @@ func _emit(type: StringName, a: int, b: int, pos: Vector2 = Vector2.ZERO, value:
 
 func _reset_run() -> void:
 	_rng.seed = _seed
+	_level = {"level": 1, "xp": 0.0, "xp_to_next": 15.0, "pending": 0, "skill_points": 0}  # M5.6
+	_card_offer = []
+	_card_stacks = {}
 	_actives.clear()  # M2.6
 	_tick = 0
 	_phase = PHASE_INTERMISSION
@@ -2548,3 +2551,72 @@ func _parse_waves(wave_set: Dictionary, errors: PackedStringArray) -> void:
 			"icons_ahead": int(forecast.get("iconsAhead", 3)),
 			"spawns": spawns,
 		})
+
+
+# --- M5.6 XP and level-up cards (fake: offers are set by tests or debug) ---
+const MOCK_CARDS: Array[Dictionary] = [
+	{"index": 0, "id": "rapid_fire", "name": "Rapid Fire", "text": "Towers fire 5% faster.",
+		"weight": 10.0, "max_stacks": 5, "evolution": false, "requires": []},
+	{"index": 1, "id": "solar_cells", "name": "Solar Cells", "text": "Solar panels earn 10% more in the beam.",
+		"weight": 10.0, "max_stacks": 5, "evolution": false, "requires": []},
+	{"index": 2, "id": "stardust_cache", "name": "Stardust Cache", "text": "+40 stardust now.",
+		"weight": 4.0, "max_stacks": 0, "evolution": false, "requires": []},
+	{"index": 3, "id": "bullet_storm", "name": "Bullet Storm",
+		"text": "Evolution: Gatlings fire 25% faster and deal 10% more damage.", "weight": 12.0,
+		"max_stacks": 1, "evolution": true, "requires": ["Rapid Fire x5", "Gatling built"]},
+]
+var _level: Dictionary = {"level": 1, "xp": 0.0, "xp_to_next": 15.0, "pending": 0, "skill_points": 0}
+var _card_offer: Array[int] = []
+var _card_stacks: Dictionary = {}
+
+
+func _mock_card(index: int) -> Dictionary:
+	var d: Dictionary = MOCK_CARDS[index].duplicate()
+	d["stacks"] = int(_card_stacks.get(index, 0))
+	d["unlocked"] = true
+	return d
+
+
+func get_level_state() -> Dictionary:
+	var d: Dictionary = _level.duplicate()
+	d["xp_frac"] = clampf(float(d["xp"]) / maxf(float(d["xp_to_next"]), 1.0), 0.0, 1.0)
+	var offer: Array = []
+	for i: int in _card_offer.size():
+		var c: Dictionary = _mock_card(_card_offer[i])
+		c["choice"] = i
+		offer.append(c)
+	d["offer"] = offer
+	return d
+
+
+func get_card_defs() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i: int in MOCK_CARDS.size():
+		out.append(_mock_card(i))
+	return out
+
+
+## Test / debug helper: opens an offer of these mock card indices at `level`,
+## with `pending` more level-ups queued.
+func debug_set_card_offer(cards: Array[int], level: int = 2, pending: int = 0) -> void:
+	_card_offer = cards.duplicate()
+	_level["level"] = level
+	_level["pending"] = pending
+	_emit(&"LevelUp", level, 1 if level % 2 == 1 else 0)
+
+
+func pick_card(choice: int) -> void:
+	_record(&"pick_card", [choice])
+	if _card_offer.is_empty():
+		_emit(&"CommandRejected", choice, 13)
+		return
+	if choice < 0 or choice >= _card_offer.size():
+		_emit(&"CommandRejected", choice, 14)
+		return
+	var card: int = _card_offer[choice]
+	_card_stacks[card] = int(_card_stacks.get(card, 0)) + 1
+	_card_offer = []
+	_emit(&"CardPicked", card, int(_card_stacks[card]))
+	if int(_level["pending"]) > 0 and _phase == PHASE_INTERMISSION:
+		_level["pending"] = int(_level["pending"]) - 1
+		_card_offer = [(card + 1) % 3, (card + 2) % 3, 3]

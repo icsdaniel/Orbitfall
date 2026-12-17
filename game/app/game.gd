@@ -81,6 +81,9 @@ var _ff_end: bool = false
 ## while the cannon is LOCKED; --ff-endless plays to victory, presses Continue
 ## (endless) and stops --ff-seconds (default 6) into the first endless wave.
 var _ff_siege: bool = false
+## M5.6 screenshots: --ff-cards stops at the first card offer between waves
+## (at or after --ff-wave when given); the playtest bot leaves it unpicked.
+var _ff_cards: bool = false
 var _ff_endless: bool = false
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
@@ -446,6 +449,11 @@ func _handle_events() -> void:
 			pass
 		elif str(event.get("type", "")) == "ShieldOffline":  # M2.10
 			hud.toast("Shield down - recharging")
+		elif type == "LevelUp":  # M5.6: mid-wave, the card waits for the break
+			if int(sim.get_phase()) == PHASE_WAVE:
+				hud.toast("Level %d! Your card waits for the break" % int(event.get("a", 0)), 2.0)
+		elif type == "CardUnlocked":  # M5.6
+			hud.toast("Evolution unlocked: %s" % _card_name(int(event.get("a", -1))), 3.0)
 		elif str(event.get("type", "")) == "AimChanged":  # M2.11
 			planet_view.sync()
 			_refresh_aim()
@@ -459,6 +467,15 @@ func _refresh_forecast() -> void:
 	sky_threats.forecast = forecast  # M2.10
 	hud.map_overlay.forecast = forecast  # M4.1
 	hud.show_forecast(forecast)
+
+
+## M5.6: a card's display name by index.
+func _card_name(index: int) -> String:
+	if sim.has_method(&"get_card_defs"):
+		for c: Dictionary in sim.get_card_defs():
+			if int(c.get("index", -1)) == index:
+				return str(c.get("name", "?"))
+	return "?"
 
 
 ## Why the sim refused a command (RejectReason in core/sim/events.h).
@@ -476,6 +493,8 @@ func _reject_text(reason: int) -> String:
 			return "That can't be built on this layer"
 		10:
 			return "Sell the building above first"
+		13, 14:
+			return "That card offer is gone"  # M5.6
 	return "Can't do that"
 
 
@@ -863,6 +882,8 @@ func _parse_args() -> void:
 			_ff_shadow = true
 		elif arg == "--ff-end":
 			_ff_end = true
+		elif arg == "--ff-cards":  # M5.6
+			_ff_cards = true
 		elif arg == "--ff-siege":  # M4.4
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4
@@ -1071,10 +1092,20 @@ func _build_above_bot_towers() -> void:
 ## Plays the run with the playtest bot, as fast as the sim steps, up to the moment
 ## the --ff-* arguments ask for. Uses contract calls only.
 func _fast_forward() -> void:
-	if _ff_wave <= 0 and not _ff_shadow and not _ff_end and _ff_beam == "" and not _ff_siege and not _ff_endless:
+	if _ff_wave <= 0 and not _ff_shadow and not _ff_end and _ff_beam == "" and not _ff_siege and not _ff_endless \
+			and not _ff_cards:
 		return
+	_autoplay.pick_cards = not _ff_cards
 	for i: int in 40000:
 		var phase: int = sim.get_phase()
+		if _ff_cards and phase == PHASE_INTERMISSION and sim.has_method(&"get_level_state") \
+				and not (sim.get_level_state().get("offer", []) as Array).is_empty() \
+				and int(sim.get_wave_index()) >= _ff_wave - 1:
+			break
+		if _ff_cards and phase == PHASE_INTERMISSION and sim.has_method(&"get_level_state") \
+				and int(sim.get_level_state().get("pending", 0)) > 0:
+			sim.step_ticks(1)  # the offer opens on the next tick
+			continue
 		if phase == PHASE_WON and _ff_endless and not bool(sim.is_endless()):
 			sim.continue_endless()  # M4.4
 		elif phase >= PHASE_WON:
@@ -1088,7 +1119,7 @@ func _fast_forward() -> void:
 			break
 		if _ff_beam != "" and _beam_moment(_ff_beam == "dim"):
 			break
-		if _ff_wave > 0 and int(sim.get_wave_index()) == _ff_wave - 1:
+		if _ff_wave > 0 and int(sim.get_wave_index()) == _ff_wave - 1 and not _ff_cards:
 			if phase == PHASE_INTERMISSION and _ff_seconds < 0.0:
 				break
 			if phase == PHASE_WAVE and _ff_seconds >= 0.0 \
