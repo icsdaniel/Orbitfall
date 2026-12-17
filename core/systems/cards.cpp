@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "systems/buildings.h"
+#include "systems/weapons.h"
 
 namespace orbitfall {
 namespace {
@@ -94,9 +95,8 @@ void levels(World& world, float /*dt*/) {
     world.xp -= need;
     ++world.level;
     ++world.pendingLevels;
-    const uint32_t ups = world.level - 1;
-    const int32_t skill = rules.skillPointEvery > 0 && ups % static_cast<uint32_t>(rules.skillPointEvery) == 0 ? 1 : 0;
-    world.skillPoints += static_cast<uint32_t>(skill);
+    // M5.1 hook: one skill point on every rules.weapons.skillPointEveryLevels-th level-up.
+    const int32_t skill = weaponLevelUp(world, world.level - 1) ? 1 : 0;
     world.emit(EventType::LevelUp, static_cast<int32_t>(world.level), skill, 0.0f, 0.0f,
                xpToNext(rules, world.level));
   }

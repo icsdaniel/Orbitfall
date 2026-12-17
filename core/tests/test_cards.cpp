@@ -13,6 +13,7 @@
 #include "sim/sim.h"
 #include "systems/buildings.h"
 #include "systems/cards.h"
+#include "systems/weapons.h"
 #include "tiny_content.h"
 
 #ifndef ORBITFALL_CONTENT_DIR
@@ -57,7 +58,7 @@ ContentDB cardContent() {
   db.planets[0].startStardust = 1000.0f;
   db.rules.xp.toNext = {10.0f, 20.0f};
   db.rules.xp.growth = 1.5f;
-  db.rules.xp.skillPointEvery = 2;
+  db.rules.weapons.skillPointEveryLevels = 2;  // M5.1 owns the skill point rule
   db.rules.xp.planetKill = 50.0f;
   db.cards.push_back(card("dmg", 1.0f, 3, fx(CardStat::Damage, 1.1f, kTowers)));
   db.cards.push_back(card("rate", 1.0f, 2, fx(CardStat::FireRate, 1.1f, kTowers)));
@@ -107,7 +108,8 @@ TEST_CASE("M5.6 XP curve, level-ups, LevelUp events and skill points") {
   CHECK(w.level == 3);
   CHECK(w.xp == doctest::Approx(5.0f));  // the excess carries
   CHECK(w.pendingLevels == 2);
-  CHECK(w.skillPoints == 1);  // the second level-up earns one (M5.1 hook)
+  CHECK(w.weapon.skillPoints == 1);  // the second level-up earns one (M5.1 weaponLevelUp)
+  CHECK(w.weapon.pointsGranted == 1);
   std::vector<int32_t> levelsSeen, points;
   for (const Event& e : w.events.items) {
     if (e.type != EventType::LevelUp) continue;
@@ -124,6 +126,51 @@ TEST_CASE("M5.6 XP curve, level-ups, LevelUp events and skill points") {
   k.xp = 0.0f;
   gainXp(k, db.rules.xp.planetKill);
   CHECK(k.xp == 50.0f);
+}
+
+TEST_CASE("M5.6 + M5.1 a picked weapon levelled up 4 times has 2 skill points to unlock nodes") {
+  ContentDB db = cardContent();
+  WeaponDef wd;
+  wd.id = "w";
+  wd.base[WeaponStat::Damage] = 5.0f;
+  wd.base[WeaponStat::Cooldown] = 3.0f;
+  wd.base[WeaponStat::Charges] = 1.0f;
+  wd.base[WeaponStat::Range] = 400.0f;
+  for (int b = 0; b < kWeaponBranches; ++b) {
+    WeaponBranchDef branch;
+    branch.id = "b" + std::to_string(b);
+    for (int n = 0; n < kWeaponNodes; ++n) {
+      WeaponNodeDef node;
+      node.id = branch.id + "n" + std::to_string(n);
+      node.mods.push_back({WeaponStat::Damage, ModOp::Add, 1.0f});
+      branch.nodes.push_back(node);
+    }
+    wd.branches.push_back(branch);
+  }
+  db.weapons.push_back(wd);
+  db.weaponIds[wd.id] = 0;
+  db.rules.xp.toNext = {10.0f};
+  db.rules.xp.growth = 1.0f;  // 10 XP per level
+  Sim sim(sandboxConfig(db));
+  World& w = sim.world();
+  sim.push(cmd::selectWeapon(0, 0));
+  sim.step();
+  REQUIRE(w.weapon.def == 0);
+  gainXp(w, 40.0f);  // four level-ups
+  sim.step();
+  CHECK(w.level == 5);
+  CHECK(w.weapon.skillPoints == 2);
+  CHECK(countEvents(w, EventType::SkillPointsGranted) == 2);
+  sim.push(cmd::unlockWeaponNode(sim.tick(), 0, 0));
+  sim.push(cmd::unlockWeaponNode(sim.tick(), 1, 0));
+  sim.push(cmd::unlockWeaponNode(sim.tick(), 2, 0));  // no point left
+  sim.step();
+  CHECK(countEvents(w, EventType::WeaponNodeUnlocked) == 2);
+  CHECK(w.weapon.nodes[0] == 1);
+  CHECK(w.weapon.nodes[1] == 1);
+  CHECK(w.weapon.nodes[2] == 0);
+  CHECK(w.weapon.skillPoints == 0);
+  CHECK(weaponStats(w)[WeaponStat::Damage] == doctest::Approx(7.0f));
 }
 
 TEST_CASE("M5.6 offers open only between waves, one per level-up, and picks apply") {

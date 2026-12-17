@@ -437,13 +437,12 @@ struct Loader {
   }
 
   // M5.6 "xp": { "killMult", "planetKill", "toNext": [xp, ...], "growth",
-  // "skillPointEvery" }.
+  // }. Skill points per level-up are rules.weapons.skillPointEveryLevels (M5.1).
   void read_xp(const Obj& o, XpRulesDef& d) {
     if (!o.valid()) return;
     if (o.has("killMult")) o.num("killMult", d.killMult, kNonNeg);
     if (o.has("planetKill")) o.num("planetKill", d.planetKill, kNonNeg);
     if (o.has("growth")) o.num("growth", d.growth, Range{1.0, false, 10.0});
-    if (o.has("skillPointEvery")) o.integer("skillPointEvery", d.skillPointEvery, Range{1.0, false, 100.0});
     const Value* list = o.array("toNext");
     if (list == nullptr) return;
     if (list->array.empty()) o.field_error("toNext", "must not be empty");

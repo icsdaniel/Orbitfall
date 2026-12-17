@@ -528,8 +528,8 @@ func _handle_events() -> void:
 	for event: Dictionary in events:
 		var type: String = str(event.get("type", ""))
 		if type == "CommandRejected":
-			var weapon_text: String = WeaponHud.reject_text(int(event.get("x", 0.0)), int(event.get("b", 0)))  # M5.1
-			hud.toast(weapon_text if weapon_text != "" else _reject_text(int(event.get("b", 0))))
+			var weapon_text: String = WeaponHud.reject_text(str(event.get("command", "")), str(event.get("reason", "")))  # M5.1
+			hud.toast(weapon_text if weapon_text != "" else _reject_text(int(event.get("b", 0)), str(event.get("reason", ""))))
 		elif type == "WeaponFired":  # M5.1
 			weapon_view.add_tracer(event)
 		elif type == "BuildingActivated":  # M5.3: the cooldown it started
@@ -546,7 +546,9 @@ func _handle_events() -> void:
 		elif str(event.get("type", "")) == "ShieldOffline":  # M2.10
 			hud.toast("Shield down - recharging")
 		elif type == "LevelUp":  # M5.6: mid-wave, the card waits for the break
-			if int(sim.get_phase()) == PHASE_WAVE:
+			if int(event.get("b", 0)) > 0 and hud.weapon_hud.visible:  # M5.1 skill point from this level-up
+				hud.toast("Level %d: +1 skill point (SKILLS / K)" % int(event.get("a", 0)), 2.5)
+			elif int(sim.get_phase()) == PHASE_WAVE:
 				hud.toast("Level %d! Your card waits for the break" % int(event.get("a", 0)), 2.0)
 		elif type == "CardUnlocked":  # M5.6
 			hud.toast("Evolution unlocked: %s" % _card_name(int(event.get("a", -1))), 3.0)
@@ -574,8 +576,12 @@ func _card_name(index: int) -> String:
 	return "?"
 
 
-## Why the sim refused a command (RejectReason in core/sim/events.h).
-func _reject_text(reason: int) -> String:
+## Why the sim refused a command (RejectReason in core/sim/events.h). The
+## real binding also names the reason (`reason_name`); later enumerators are
+## matched by that name only.
+func _reject_text(reason: int, reason_name: String = "") -> String:
+	if reason_name == "NoCardOffer" or reason_name == "InvalidChoice":
+		return "That card offer is gone"  # M5.6
 	match reason:
 		3:
 			return "No room there"
@@ -589,8 +595,6 @@ func _reject_text(reason: int) -> String:
 			return "That can't be built on this layer"
 		10:
 			return "Sell the building above first"
-		13, 14:
-			return "That card offer is gone"  # M5.6
 	return "Can't do that"
 
 
@@ -853,7 +857,7 @@ func _refresh_active() -> void:
 ## M5.3: the quick-bar's number keys stay off while anything else owns the
 ## number keys or covers the game: the planet picker, the codex, the end
 ## screen, the build menu's upgrade rows (1/2), or any visible node in the
-## "modal" group (M5.6's card offer and later modals join it).
+## "modal" group (the card offer, skill tree and loadout panels).
 func _quick_keys_allowed() -> bool:
 	if planet_picker != null and planet_picker.visible:
 		return false
@@ -861,10 +865,7 @@ func _quick_keys_allowed() -> bool:
 		return false
 	if hud.build_menu.is_open() and hud.build_menu.upgrades.is_visible_in_tree():
 		return false
-	for node: Node in get_tree().get_nodes_in_group(&"modal"):
-		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
-			return false
-	return true
+	return not UiKit.modal_open(get_tree())
 
 
 ## M2.6: tap the tower, then its active button (or F): Overcharge. Works in

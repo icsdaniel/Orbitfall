@@ -59,7 +59,7 @@ TEST_CASE("M5.6 XP rules and starter cards load; evolutions are reachable") {
   std::vector<std::string> errors;
   REQUIRE(load_content(ORBITFALL_CONTENT_DIR, db, errors));
   CHECK(db.rules.xp.toNext.size() >= 4);
-  CHECK(db.rules.xp.skillPointEvery == 2);  // DECISIONS Q27: a skill point every second level-up
+  CHECK(db.rules.weapons.skillPointEveryLevels == 2);  // DECISIONS Q27: a skill point every second level-up
   CHECK(db.rules.xp.planetKill > 0.0f);
   for (const EnemyDef& e : db.enemies) CHECK(e.xp >= 0.0f);
   REQUIRE(db.cards.size() >= 6);

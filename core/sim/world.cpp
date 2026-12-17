@@ -123,7 +123,6 @@ void initWorld(World& world, const SimConfig& config) {
   world.xp = 0.0f;
   world.level = 1;
   world.pendingLevels = 0;
-  world.skillPoints = 0;
   world.cardOfferCount = 0;
   for (int16_t& o : world.cardOffer) o = -1;
   world.cardStacks.assign(config.content ? config.content->cards.size() : 0, 0);
@@ -282,7 +281,6 @@ uint64_t hashWorld(const World& world) {
   h.add(world.xp);
   h.add(world.level);
   h.add(world.pendingLevels);
-  h.add(world.skillPoints);
   h.add(world.cardOfferCount);
   for (const int16_t o : world.cardOffer) h.add(o);
   h.array(world.cardStacks.data(), world.cardStacks.size());

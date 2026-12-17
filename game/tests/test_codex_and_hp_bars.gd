@@ -39,6 +39,7 @@ func _codex(sim: Node) -> CodexPanel:
 
 ## A copy of the shipped content plus one enemy that exists only in this test.
 func _content_with_extra_enemy() -> String:
+	ContentCopy.wipe(TEST_CONTENT)  # no folders left by other test runs
 	var root: String = ProjectSettings.globalize_path(TEST_CONTENT)
 	for sub: String in ["", "buildings", "enemies", "enemy_planets", "falling", "planets", "sun", "waves"]:
 		DirAccess.make_dir_recursive_absolute(root.path_join(sub))

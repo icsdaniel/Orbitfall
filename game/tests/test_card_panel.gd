@@ -157,23 +157,16 @@ func _write(path: String, text: String) -> void:
 	file.close()
 
 
-func _copy_dir(from: String, to: String) -> void:
-	DirAccess.make_dir_recursive_absolute(to)
-	for file_name: String in DirAccess.get_files_at(from):
-		if file_name.ends_with(".json"):
-			_write(to.path_join(file_name), FileAccess.get_file_as_string(from.path_join(file_name)))
-	for dir_name: String in DirAccess.get_directories_at(from):
-		_copy_dir(from.path_join(dir_name), to.path_join(dir_name))
 
 
 func test_real_sim_levels_up_offers_between_waves_and_picks() -> void:
 	if not Game.real_sim_available():
 		return
 	# Shipped content, but one XP per level and a rich start: the first kills level up.
-	_copy_dir("res://content", CARD_CONTENT)
+	ContentCopy.fresh_copy("res://content", CARD_CONTENT)  # wiped first
 	var rules_path: String = CARD_CONTENT + "/rules.json"
 	var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(rules_path))
-	rules["xp"] = {"killMult": 1, "planetKill": 40, "toNext": [1], "growth": 1.0, "skillPointEvery": 2}
+	rules["xp"] = {"killMult": 1, "planetKill": 40, "toNext": [1], "growth": 1.0}
 	_write(rules_path, JSON.stringify(rules))
 	var planet_path: String = CARD_CONTENT + "/planets/medium.json"
 	var planet: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(planet_path))
@@ -192,7 +185,8 @@ func test_real_sim_levels_up_offers_between_waves_and_picks() -> void:
 	var events: Array[Dictionary] = server.drain_events()
 	var rejected: bool = false
 	for e: Dictionary in events:
-		rejected = rejected or (str(e["type"]) == "CommandRejected" and int(e["b"]) == 13)
+		rejected = rejected or (str(e["type"]) == "CommandRejected" and str(e.get("reason", "")) == "NoCardOffer"
+			and str(e.get("command", "")) == "PickCard")
 	assert_bool(rejected).is_true()
 	var gatling: int = -1
 	for d: Dictionary in server.get_building_defs():
@@ -200,6 +194,7 @@ func test_real_sim_levels_up_offers_between_waves_and_picks() -> void:
 			gatling = int(d["index"])
 	for slot: int in [2, 3, 4, 16, 17, 18]:  # under lanes A (30 deg) and B (170 deg)
 		server.place_building(slot, gatling, 0.0, 0)
+	server.select_weapon(0)  # M5.1: level-ups pay its skill points
 	server.start_wave()
 	var levelled: bool = false
 	for i: int in 3000:
@@ -215,6 +210,10 @@ func test_real_sim_levels_up_offers_between_waves_and_picks() -> void:
 	var offer: Array = state["offer"]
 	assert_int(offer.size()).is_equal(3)
 	assert_int(int(state["level"])).is_greater(1)
+	# One skill-point counter (M5.1's): a point every 2nd level-up.
+	var level: int = int(state["level"])
+	assert_int(int(state["skill_points"])).is_equal((level - 1) / 2)
+	assert_int(int(server.get_weapon()["skill_points"])).is_equal(int(state["skill_points"]))
 	var first: Dictionary = offer[0]
 	assert_str(str(first["text"])).is_not_empty()
 	server.pick_card(0)
@@ -225,3 +224,39 @@ func test_real_sim_levels_up_offers_between_waves_and_picks() -> void:
 	assert_bool(picked).is_true()
 	var after: Array[Dictionary] = server.get_card_defs()
 	assert_int(int(after[int(first["index"])]["stacks"])).is_equal(1)
+
+
+func test_offer_skill_tree_and_loadout_are_modal_and_mute_the_quick_bar() -> void:
+	var game: Game = _make_game()
+	for panel: Control in [game.hud.card_panel, game.hud.skill_tree, game.loadout]:
+		assert_bool(panel.is_in_group(&"modal")).is_true()
+	game.hud.refresh()
+	assert_bool(game._quick_keys_allowed()).is_true()
+	_offer(game, [0, 1, 2])
+	assert_bool(game.hud.card_panel.visible).is_true()
+	assert_bool(game._quick_keys_allowed()).is_false()
+	assert_bool(UiKit.modal_open(game.get_tree())).is_true()
+
+
+func test_skills_badge_shows_unspent_points() -> void:
+	var hud: WeaponHud = auto_free(WeaponHud.new())
+	var stub: _WeaponStub = auto_free(_WeaponStub.new())
+	hud.sim = stub
+	add_child(hud)
+	hud.refresh()
+	assert_bool(hud.visible).is_true()
+	assert_bool(hud.skills_badge.visible).is_false()
+	stub.points = 2
+	hud.refresh()
+	assert_bool(hud.skills_badge.visible).is_true()
+	assert_str(hud.skills_badge.text).is_equal("+2")
+
+
+class _WeaponStub extends Node:
+	var points: int = 0
+
+	func get_weapon() -> Dictionary:
+		return {"index": 0, "name": "Sling", "charges": 1, "charges_max": 1, "skill_points": points}
+
+	func get_phase() -> int:
+		return 0

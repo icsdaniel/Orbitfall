@@ -674,14 +674,14 @@ struct WeaponRulesDef {
 // M5.6 XP and level-ups (rules.json "xp", optional; without "toNext" there is
 // no levelling). Kills pay EnemyDef::xp x killMult, a destroyed enemy planet
 // pays planetKill. Level L -> L + 1 needs toNext[L - 1] XP; past the table
-// each step needs the last one x growth (compounding). Every skillPointEvery-th
-// level-up also earns a weapon skill point (M5.1 spends them).
+// each step needs the last one x growth (compounding). Every level-up also
+// goes through weaponLevelUp (M5.1), which pays a skill point on every
+// rules.weapons.skillPointEveryLevels-th one.
 struct XpRulesDef {
   float killMult = 1.0f;
   float planetKill = 0.0f;
   std::vector<float> toNext;
   float growth = 1.25f;
-  int skillPointEvery = 2;
 };
 
 struct RulesDef {  // content/rules.json: global tunables

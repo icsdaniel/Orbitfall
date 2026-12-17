@@ -3,9 +3,10 @@
 //
 // XP: a kill by damage pays the enemy's `xp` x rules.xp.killMult, a destroyed
 // enemy planet rules.xp.planetKill. Level L -> L + 1 needs xpToNext(L); the
-// excess carries over. Each level-up emits LevelUp (a = new level, b = skill
-// points it earned: 1 every rules.xp.skillPointEvery-th level-up, the M5.1
-// hook) and queues one offer.
+// excess carries over. Each level-up calls the M5.1 hook weaponLevelUp (a skill
+// point every rules.weapons.skillPointEveryLevels-th level-up, kept in
+// World::weapon), emits LevelUp (a = new level, b = skill points it earned)
+// and queues one offer.
 //
 // Offers are drawn only between waves (the sim is frozen there, DECISIONS Q4):
 // kCardOfferSize distinct eligible cards by weight from World::cardRng, a

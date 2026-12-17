@@ -116,6 +116,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo or not is_visible_in_tree():
 		return
+	if UiKit.modal_open(get_tree()):  # the skill tree's or card offer's 1/2/3 win
+		return
 	var code: Key = key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
 	var path: int = PATH_KEYS.find(code)
 	if path >= 0 and path < _enabled.size() and _enabled[path]:

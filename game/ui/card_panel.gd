@@ -27,6 +27,7 @@ var _later: Button
 
 func _init() -> void:
 	name = "CardPanel"
+	add_to_group(&"modal")  # M5.6: owns number keys while open; the quick-bar's 1-9 stay off (game._quick_keys_allowed)
 	color = Color(0.0, 0.0, 0.03, 0.72)
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP

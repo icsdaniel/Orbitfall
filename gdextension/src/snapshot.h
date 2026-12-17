@@ -182,7 +182,7 @@ struct Snapshot {
   // --- M5.6 XP and cards ---
   float planetHpMax = 0.0f;  // cards may raise it mid-run
   float xp = 0.0f, xpToNext = 0.0f;
-  uint32_t level = 1, pendingLevels = 0, skillPoints = 0;
+  uint32_t level = 1, pendingLevels = 0;
   int32_t cardOffer[orbitfall::kCardOfferSize] = {-1, -1, -1};
   int32_t cardOfferCount = 0;
   std::vector<int32_t> cardStacks;   // per card
@@ -292,7 +292,6 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   s.xpToNext = w.content != nullptr ? orbitfall::xpToNext(w.content->rules.xp, w.level) : 0.0f;
   s.level = w.level;
   s.pendingLevels = w.pendingLevels;
-  s.skillPoints = w.skillPoints;
   s.cardOfferCount = w.cardOfferCount;
   for (int i = 0; i < orbitfall::kCardOfferSize; ++i) s.cardOffer[i] = w.cardOffer[i];
   s.cardStacks.assign(w.cardStacks.begin(), w.cardStacks.end());

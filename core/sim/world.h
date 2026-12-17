@@ -278,7 +278,6 @@ struct World {
   float xp = 0.0f;             // XP toward the next level (the excess carries over)
   uint32_t level = 1;
   uint32_t pendingLevels = 0;  // level-ups not offered yet (offers are drawn between waves)
-  uint32_t skillPoints = 0;    // earned over the run (M5.1 spends them)
   int16_t cardOffer[kCardOfferSize] = {-1, -1, -1};  // card indices on offer
   uint8_t cardOfferCount = 0;  // 0 = no offer open
   std::vector<uint8_t> cardStacks;    // per card: times picked

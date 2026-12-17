@@ -266,6 +266,7 @@ func test_load_content_reports_errors() -> void:
 	assert_int(missing.size()).is_greater(0)
 	# A folder of JSON that is not content must fail validation, not crash.
 	var dir: String = "user://bad_content_test"
+	ContentCopy.wipe(dir)  # no files left by other test runs
 	DirAccess.make_dir_recursive_absolute(dir + "/enemies")
 	var file: FileAccess = FileAccess.open(dir + "/enemies/broken.json", FileAccess.WRITE)
 	file.store_string("{ \"id\": \"broken\", \"speed\": -1 ")

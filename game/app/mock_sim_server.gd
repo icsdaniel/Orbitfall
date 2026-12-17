@@ -1695,6 +1695,18 @@ func _emit(type: StringName, a: int, b: int, pos: Vector2 = Vector2.ZERO, value:
 		_events = _events.slice(2048)
 
 
+## CommandRejected the way the binding names it (core/sim RejectReason and
+## CommandType numbers in b / x, their names in "reason" / "command").
+const REJECT_CODES: Dictionary[StringName, int] = {&"NoWeapon": 13, &"NoCardOffer": 14, &"InvalidChoice": 15}
+const COMMAND_CODES: Dictionary[StringName, int] = {&"FireWeapon": 14, &"UnlockWeaponNode": 15, &"PickCard": 17}
+
+
+func _emit_reject(command: StringName, a: int, reason: StringName) -> void:
+	_emit(&"CommandRejected", a, int(REJECT_CODES.get(reason, 0)), Vector2(float(COMMAND_CODES.get(command, 0)), 0.0))
+	_events[-1]["command"] = String(command)
+	_events[-1]["reason"] = String(reason)
+
+
 func _reset_run() -> void:
 	_rng.seed = _seed
 	_level = {"level": 1, "xp": 0.0, "xp_to_next": 15.0, "pending": 0, "skill_points": 0}  # M5.6
@@ -2620,10 +2632,10 @@ func debug_set_card_offer(cards: Array, level: int = 2, pending: int = 0) -> voi
 func pick_card(choice: int) -> void:
 	_record(&"pick_card", [choice])
 	if _card_offer.is_empty():
-		_emit(&"CommandRejected", choice, 13)
+		_emit_reject(&"PickCard", choice, &"NoCardOffer")
 		return
 	if choice < 0 or choice >= _card_offer.size():
-		_emit(&"CommandRejected", choice, 14)
+		_emit_reject(&"PickCard", choice, &"InvalidChoice")
 		return
 	var card: int = _card_offer[choice]
 	_card_stacks[card] = int(_card_stacks.get(card, 0)) + 1

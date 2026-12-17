@@ -55,7 +55,7 @@ func _step_until(server: SimServer, type: String, max_ticks: int) -> Array[Dicti
 ## A copy of the shipped content whose only wave is one Eclipser on lane A, with
 ## plenty of stardust, so shadows and HP bars can be tested through the binding.
 func _write_eclipser_content() -> String:
-	_copy_dir("res://content", TEST_CONTENT)
+	ContentCopy.fresh_copy("res://content", TEST_CONTENT)  # wiped first
 	var planet_path: String = TEST_CONTENT + "/planets/medium.json"
 	var planet: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(planet_path))
 	planet["startStardust"] = 2000
@@ -71,13 +71,6 @@ func _write_eclipser_content() -> String:
 	return TEST_CONTENT
 
 
-func _copy_dir(from: String, to: String) -> void:
-	DirAccess.make_dir_recursive_absolute(to)
-	for file_name: String in DirAccess.get_files_at(from):
-		if file_name.ends_with(".json"):
-			_write(to.path_join(file_name), FileAccess.get_file_as_string(from.path_join(file_name)))
-	for dir_name: String in DirAccess.get_directories_at(from):
-		_copy_dir(from.path_join(dir_name), to.path_join(dir_name))
 
 
 func _write(path: String, text: String) -> void:

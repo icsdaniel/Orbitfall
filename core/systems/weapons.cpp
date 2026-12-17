@@ -136,7 +136,7 @@ bool weaponMountLit(const World& world) {
   if (world.planet == nullptr || world.sun == nullptr) return false;
   const float radius = world.planet->radius;
   const float angle = weaponMountAngle(world);
-  if (!inBeam(radius, world.sun->beamWidth, world.sunBearing, angle)) return false;
+  if (!inBeam(radius, world.beamWidth(), world.sunBearing, angle)) return false;
   return !isShaded(world.shade.data(), world.shadeCount, radius * std::sin(angle - world.sunBearing));
 }
 
