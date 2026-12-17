@@ -21,6 +21,9 @@ float panelChannel(const World& world);
 // Overcharge) on `slot` (any site of its footprint). Emits BuildingActivated
 // (a = anchor site, b = building, value = cooldown) or CommandRejected
 // (InvalidSlot, EmptySlot, NotAllowed without an active, ActiveNotReady).
+// M5.3: a Pulse active also fires firePulse on the anchor site.
 bool activateBuilding(World& world, int32_t slot);
+// M5.3: the Pulse active's one-off hit (see ActiveDef). Emits ActivePulse.
+void firePulse(World& world, uint32_t site);
 
 }  // namespace orbitfall

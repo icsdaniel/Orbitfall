@@ -42,6 +42,7 @@ enum class EventType : uint8_t {
   EnemyPlanetScouted,    // M4.3: a = enemy planet index, b = last 0-based wave whose counts show
   ChildrenLaunched,      // M4.5: a = Carrier's enemy type, b = 1 when released on its death, x/y, value = children spawned
   EnemyMoonDestroyed,    // M4.6: a = enemy planet index, b = moon index, x/y = where, value = moons left
+  ActivePulse,           // M5.3: a = site, b = building index, x/y = tower position, value = radius
   Count
 };
 

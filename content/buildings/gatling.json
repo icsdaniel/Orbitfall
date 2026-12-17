@@ -17,6 +17,8 @@
       { "name": "Heavy Rounds", "cost": 85, "mods": [{ "stat": "damage", "op": "add", "value": 1 }, { "stat": "range", "op": "mul", "value": 1.1 }] },
       { "name": "Sentinel", "cost": 130, "mods": [{ "stat": "damage", "op": "add", "value": 1 }, { "stat": "range", "op": "mul", "value": 1.2 }, { "stat": "arc", "op": "add", "value": 15 }] }
     ] }
-  ], "active": null,
+  ],
+  "active": { "id": "overdrive", "name": "Overdrive", "kind": "boost", "cooldown": 25, "seconds": 6,
+              "mods": [{ "stat": "fireRate", "op": "mul", "value": 2 }] },
   "visual": { "shape": "triangle", "color": "tower.gatling" }
 }

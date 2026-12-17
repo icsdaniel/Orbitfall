@@ -138,9 +138,9 @@ TEST_CASE("M2.6 loader: malformed batch-1 fields are rejected") {
   }
   SUBCASE("active stat without an active") {
     Files files = shippedFiles();
-    edit(files, "buildings/cryo.json", "\"stat\": \"slow\", \"op\": \"add\", \"value\": 0.08 }",
-         "\"stat\": \"activePower\", \"op\": \"add\", \"value\": 1 }");
-    CHECK(rejected(files, "cryo.json", "need an 'active'"));
+    edit(files, "buildings/railgun.json", "\"stat\": \"damage\", \"op\": \"add\", \"value\": 2 }",
+         "\"stat\": \"activePower\", \"op\": \"add\", \"value\": 1 }");  // M5.3: Cryo has an active now
+    CHECK(rejected(files, "railgun.json", "need an 'active'"));
   }
   SUBCASE("tower stat on a support building") {
     Files files = shippedFiles();
