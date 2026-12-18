@@ -21,6 +21,7 @@
 #include "systems/sun.h"
 #include "systems/upgrades.h"
 #include "systems/waves.h"
+#include "systems/planet_abilities.h"
 #include "systems/weapons.h"
 #include "sim/version.h"
 
@@ -55,7 +56,8 @@ const char* const kEventNames[] = {
     "EnemyMoonDestroyed",    // M4.6
     "ActivePulse",           // M5.3
     "WeaponSelected", "WeaponFired", "WeaponNodeUnlocked", "SkillPointsGranted",  // M5.1
-    "LevelUp", "CardOffered", "CardPicked", "CardUnlocked"};  // M5.6
+    "LevelUp", "CardOffered", "CardPicked", "CardUnlocked",  // M5.6
+    "AbilitySelected", "AbilityActivated", "AbilityEnded", "AbilityReady"};  // M5.4
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -66,16 +68,18 @@ const char* const kCommandNames[] = {
     "SetTimeScale", "UpgradeBuilding", "ActivateBuilding", "DebugDamageEnemyPlanet", "ScoutEnemyPlanet",
     "ContinueEndless",
     "SelectWeapon", "FireWeapon", "UnlockWeaponNode", "DebugGrantSkillPoints",  // M5.1
-    "PickCard"};  // M5.6
+    "PickCard",  // M5.6
+    "SelectAbility", "ActivateAbility"};  // M5.4
 constexpr int kCommandNameCount = static_cast<int>(sizeof(kCommandNames) / sizeof(kCommandNames[0]));
 static_assert(kCommandNameCount == static_cast<int>(orbitfall::CommandType::Count), "command name table out of date");
 const char* const kRejectNames[] = {
     "None", "InvalidSlot", "InvalidBuilding", "Occupied", "Unaffordable", "EmptySlot", "NotAllowed",
     "WrongPhase", "NoFoundation", "WrongLayer", "SupportsElevated", "UpgradeBlocked", "ActiveNotReady",
     "NoWeapon",                      // M5.1
-    "NoCardOffer", "InvalidChoice"};  // M5.6
+    "NoCardOffer", "InvalidChoice",  // M5.6
+    "NoAbility"};                    // M5.4
 constexpr int kRejectNameCount = static_cast<int>(sizeof(kRejectNames) / sizeof(kRejectNames[0]));
-static_assert(static_cast<int>(orbitfall::RejectReason::InvalidChoice) == kRejectNameCount - 1,
+static_assert(static_cast<int>(orbitfall::RejectReason::NoAbility) == kRejectNameCount - 1,
               "reject name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::BuildingUpgraded) == 13, "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::ShieldOnline) == 18, "event name table out of date");
@@ -274,6 +278,11 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("debug_grant_skill_points", "points"), &SimServer::debug_grant_skill_points);
   ClassDB::bind_method(D_METHOD("get_weapon"), &SimServer::get_weapon);
   ClassDB::bind_method(D_METHOD("get_weapon_tree"), &SimServer::get_weapon_tree);
+  // M5.4 planet abilities
+  ClassDB::bind_method(D_METHOD("get_ability_defs"), &SimServer::get_ability_defs);
+  ClassDB::bind_method(D_METHOD("select_ability", "index"), &SimServer::select_ability);
+  ClassDB::bind_method(D_METHOD("activate_ability"), &SimServer::activate_ability);
+  ClassDB::bind_method(D_METHOD("get_ability"), &SimServer::get_ability);
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
   ClassDB::bind_method(D_METHOD("get_site_actives"), &SimServer::get_site_actives);
@@ -1290,6 +1299,80 @@ TypedArray<Dictionary> SimServer::get_weapon_tree() const {
   return out;
 }
 // ---- end M5.1 ------------------------------------------------------------------
+
+// ---- M5.4 planet abilities -----------------------------------------------------
+namespace {
+
+Array ability_effects(const orbitfall::AbilityDef& a) {
+  Array out;
+  for (const orbitfall::AbilityEffectDef& fx : a.effects) {
+    Dictionary d;
+    d["kind"] = String(orbitfall::ability_effect_kind_name(fx.kind));
+    d["reach"] = fx.reach;
+    d["damage"] = fx.damage;
+    d["damage_type"] = String(orbitfall::damage_type_name(fx.damageType));
+    d["amount"] = fx.amount;
+    d["falling"] = fx.falling;
+    out.push_back(d);
+  }
+  return out;
+}
+
+}  // namespace
+
+TypedArray<Dictionary> SimServer::get_ability_defs() const {
+  TypedArray<Dictionary> out;
+  if (!contentLoaded_) return out;
+  for (size_t i = 0; i < content_.abilities.size(); ++i) {
+    const orbitfall::AbilityDef& a = content_.abilities[i];
+    Dictionary d;
+    d["index"] = static_cast<int64_t>(i);
+    d["id"] = to_gd(a.id);
+    d["name"] = to_gd(a.name);
+    d["description"] = to_gd(a.description);
+    d["cooldown"] = a.cooldown;
+    d["duration"] = a.duration;
+    d["light_charged"] = a.lightCharged;
+    d["color"] = to_gd(a.visual.color);
+    d["effects"] = ability_effects(a);
+    out.push_back(d);
+  }
+  return out;
+}
+
+void SimServer::select_ability(int64_t index) {
+  queue(orbitfall::cmd::selectAbility(0, static_cast<int32_t>(index)));
+}
+
+void SimServer::activate_ability() { queue(orbitfall::cmd::activateAbility(0)); }
+
+Dictionary SimServer::get_ability() const {
+  const orbitfall::AbilityState& s = curr_->ability;
+  Dictionary d;
+  const bool picked = contentLoaded_ && s.def >= 0 && static_cast<size_t>(s.def) < content_.abilities.size();
+  d["index"] = static_cast<int64_t>(picked ? s.def : -1);
+  d["locked"] = s.locked;
+  d["activations"] = static_cast<int64_t>(s.activations);
+  d["light_mult"] = contentLoaded_ ? content_.rules.lightChargeMult : 1.0f;
+  d["rate"] = s.rate;
+  d["lit"] = s.rate > 1.001f;
+  if (!picked) return d;
+  const orbitfall::AbilityDef& def = content_.abilities[static_cast<size_t>(s.def)];
+  d["id"] = to_gd(def.id);
+  d["name"] = to_gd(def.name);
+  d["color"] = to_gd(def.visual.color);
+  d["light_charged"] = def.lightCharged;
+  d["cooldown"] = s.cooldown;
+  d["cooldown_max"] = def.cooldown;
+  d["cooldown_frac"] = def.cooldown > 0.0f ? 1.0f - s.cooldown / def.cooldown : 1.0f;
+  d["ready"] = s.cooldown <= 0.0f && !s.pending;
+  d["active"] = s.active;
+  d["elapsed"] = s.elapsed;
+  d["duration"] = def.duration;
+  d["effects"] = ability_effects(def);
+  return d;
+}
+// ---- end M5.4 ------------------------------------------------------------------
 
 // --- M5.6 XP and cards ---
 void SimServer::pick_card(int64_t choice) {

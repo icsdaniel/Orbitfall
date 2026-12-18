@@ -50,6 +50,7 @@ var instability: InstabilityMeter
 var quick_bar: QuickBar
 ## M5.1: the run's weapon (FIRE, charges, SKILLS) and its skill tree.
 var weapon_hud: WeaponHud
+var ability_button: AbilityButton  # M5.4
 var skill_tree: SkillTreePanel
 ## M5.6: XP bar (with LEVEL UP while an offer waits) and the pick-1-of-3 card panel.
 var xp_bar: XpBar
@@ -187,6 +188,11 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	weapon_hud = WeaponHud.new()  # M5.1: above the rotate buttons (left thumb)
 	weapon_hud.sim = sim
 	_pin(weapon_hud, 0.0, 1.0, Vector2(16.0, -172.0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BEGIN)
+	ability_button = AbilityButton.new()  # M5.4: above START WAVE (right thumb; the weapon is on the left)
+	ability_button.sim = sim
+	ability_button.custom_minimum_size.x = 150.0
+	_pin(ability_button, 1.0, 1.0, Vector2(-66.0, -116.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
+	ability_button.activate_requested.connect(ability_button.activate)
 	skill_tree = SkillTreePanel.new()
 	skill_tree.sim = sim
 	_pin(skill_tree, 0.5, 0.5, Vector2.ZERO, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH)
@@ -227,6 +233,7 @@ func refresh() -> void:
 	var stardust: float = sim.get_stardust()
 	var income: float = sim.get_income_per_second()
 	weapon_hud.refresh()  # M5.1
+	ability_button.refresh()  # M5.4
 	if sim.has_method(&"get_instability"):  # M2.7: drills earn too
 		var info: Dictionary = sim.get_instability()
 		income += float(info.get("drill_income", 0.0))
