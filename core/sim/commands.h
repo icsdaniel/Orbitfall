@@ -28,6 +28,9 @@ enum class CommandType : uint8_t {
   UnlockWeaponNode,  // slot = branch, id = node
   DebugGrantSkillPoints,  // id = points (debug and tests; M5.6 grants them from levels)
   PickCard,         // M5.6: id = choice in the open offer (0-based), slot = the card index expected there (-1 = any)
+  // M5.4 planet abilities (systems/planet_abilities.h)
+  SelectAbility,    // id = ability index; before the first wave only
+  ActivateAbility,  // no payload; fires the run's planet ability
   Count
 };
 
@@ -138,6 +141,12 @@ inline Command pickCard(uint32_t tick, int32_t choice, int32_t expectCard = -1) 
   c.id = choice;
   return c;
 }
+inline Command selectAbility(uint32_t tick, int32_t ability) {  // M5.4
+  Command c = make(tick, CommandType::SelectAbility);
+  c.id = ability;
+  return c;
+}
+inline Command activateAbility(uint32_t tick) { return make(tick, CommandType::ActivateAbility); }  // M5.4
 }  // namespace cmd
 
 // Pending commands ordered by tick; commands with equal ticks keep push order.

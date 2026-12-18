@@ -53,6 +53,11 @@ enum class EventType : uint8_t {
   CardOffered,   // a = cards on offer, b = level-ups still queued
   CardPicked,    // a = card index, b = stacks held now
   CardUnlocked,  // a = card index (its prerequisites were met: evolutions enter the draw)
+  // M5.4 planet abilities (systems/planet_abilities.h):
+  AbilitySelected,   // a = ability index
+  AbilityActivated,  // a = ability, value = cooldown (s at 1x)
+  AbilityEnded,      // a = ability (its effects stopped)
+  AbilityReady,      // a = ability (cooldown over)
   Count
 };
 
@@ -74,7 +79,8 @@ enum class RejectReason : int32_t {
   ActiveNotReady,   // M2.6: the active ability is running or cooling down
   NoWeapon,         // M5.1: a weapon command before a weapon was picked
   NoCardOffer,      // M5.6: PickCard with no offer open
-  InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer
+  InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer (M5.4: unknown ability)
+  NoAbility,        // M5.4: ActivateAbility before an ability was picked
 };
 
 // Generic payload; each emitting system documents which fields it fills.

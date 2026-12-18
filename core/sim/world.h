@@ -11,6 +11,7 @@
 #include "sim/rng.h"
 #include "spatial/grid.h"
 #include "systems/shadows.h"
+#include "systems/planet_abilities.h"
 #include "systems/weapons.h"
 
 namespace orbitfall {
@@ -274,6 +275,8 @@ struct World {
 
   // --- M5.1 the player's active weapon and skill points (systems/weapons.h) ---
   WeaponState weapon;
+  // --- M5.4 the run's planet ability (systems/planet_abilities.h) ---
+  AbilityState ability;
   // --- M5.6 XP, level-ups and cards (systems/cards.h; hashed) ---
   float xp = 0.0f;             // XP toward the next level (the excess carries over)
   uint32_t level = 1;

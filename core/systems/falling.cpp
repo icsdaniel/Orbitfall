@@ -79,7 +79,10 @@ void fallingObjects(World& world, float dt) {
   FallingPool& f = world.falling;
   for (uint32_t i = 0; i < f.count; ++i) {
     const FallingDef& def = db.falling[f.type[i]];
-    f.dist[i] -= def.speed * dt;
+    // M5.4: a Slow ability with `falling` slows objects below its reach.
+    const AbilityState& slow = world.ability;
+    const bool slowed = slow.fallingSlow > 0.0f && (!(slow.fallingReach > 0.0f) || f.dist[i] <= slow.fallingReach);
+    f.dist[i] -= def.speed * dt * (slowed ? 1.0f - slow.fallingSlow : 1.0f);
     const float dx = std::cos(f.bearing[i]), dy = std::sin(f.bearing[i]);
     f.posX[i] = dx * f.dist[i];
     f.posY[i] = dy * f.dist[i];

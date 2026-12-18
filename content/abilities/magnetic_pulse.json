@@ -1,0 +1,10 @@
+{
+  "id": "magnetic_pulse", "name": "Magnetic Pulse",
+  "description": "A magnetic shock throws nearby enemies back out and tears their shields off.",
+  "cooldown": 35, "duration": 0.5,
+  "effects": [
+    {"kind": "push", "reach": 160, "amount": 60},
+    {"kind": "stripShields", "reach": 160}
+  ],
+  "visual": {"color": "ability.magnetic_pulse"}
+}

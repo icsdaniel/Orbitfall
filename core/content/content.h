@@ -756,6 +756,44 @@ struct CardDef {
   bool hasRequirements() const { return !requiresCards.empty() || !requiresBuildings.empty(); }
 };
 
+// --- M5.4 planet abilities (content/abilities/*.json) ------------------------
+// One ability per run, picked before the first wave (SelectAbility) and
+// locked once a wave runs. Only the ActivateAbility command fires it (Q2).
+// After activation the effects run for `duration` seconds and the ability
+// recharges over `cooldown` seconds (counted from the activation), faster
+// with the planet's light: rate = 1 + (lightChargeMult - 1) x World::channel
+// (the lit, unshaded share of the solar panel capacity), so a planet whose
+// panels sit in the beam recharges up to lightChargeMult x faster. An ability
+// is a list of generic effects; the engine reads effect kinds, never ids.
+enum class AbilityEffectKind : uint8_t {
+  Ring,          // a damaging ring sweeping from the surface out to `reach` over the duration; hits each enemy once
+  Slow,          // enemies (and with `falling`, falling objects) within `reach` slowed by `amount` while it runs
+  Push,          // at activation: enemies within `reach` pushed `amount` world units outward
+  StripShields,  // at activation: enemies within `reach` lose their shield
+  Count
+};
+const char* ability_effect_kind_name(AbilityEffectKind kind);  // JSON name ("ring")
+
+struct AbilityEffectDef {
+  AbilityEffectKind kind = AbilityEffectKind::Ring;
+  float reach = 0.0f;   // altitude above the surface it covers; 0 = everywhere
+  float damage = 0.0f;  // Ring: per enemy hit
+  DamageType damageType = DamageType::Energy;
+  float amount = 0.0f;  // Slow: speed fraction taken off (0..kMaxSlow); Push: distance
+  bool falling = false; // Slow: falling objects too
+};
+
+struct AbilityDef {
+  std::string id;
+  std::string name;
+  std::string description;
+  float cooldown = 30.0f;  // seconds at 1x, from the activation
+  float duration = 0.0f;   // seconds the effects run (0 = instant only)
+  bool lightCharged = true;
+  std::vector<AbilityEffectDef> effects;
+  VisualDef visual;
+};
+
 struct ContentDB {
   RulesDef rules;
   DamageRulesDef damage;  // M2.3
@@ -768,6 +806,7 @@ struct ContentDB {
   std::vector<EnemyPlanetDef> enemyPlanets;  // M4.2
   std::vector<WeaponDef> weapons;  // M5.1
   std::vector<CardDef> cards;                // M5.6
+  std::vector<AbilityDef> abilities;         // M5.4
 
   // id -> index, kNoIndex when unknown.
   int planet_index(const std::string& id) const { return lookup(planetIds, id); }
@@ -779,6 +818,7 @@ struct ContentDB {
   int enemy_planet_index(const std::string& id) const { return lookup(enemyPlanetIds, id); }  // M4.2
   int weapon_index(const std::string& id) const { return lookup(weaponIds, id); }  // M5.1
   int card_index(const std::string& id) const { return lookup(cardIds, id); }  // M5.6
+  int ability_index(const std::string& id) const { return lookup(abilityIds, id); }  // M5.4
 
   // Enemy indices from `enemy` down its popsInto chain, itself first
   // (drifter_green -> {green, blue, red}). Empty for an invalid index.
@@ -794,6 +834,7 @@ struct ContentDB {
   std::unordered_map<std::string, int> enemyPlanetIds;  // M4.2
   std::unordered_map<std::string, int> weaponIds;  // M5.1
   std::unordered_map<std::string, int> cardIds;         // M5.6
+  std::unordered_map<std::string, int> abilityIds;      // M5.4
 
  private:
   static int lookup(const std::unordered_map<std::string, int>& m, const std::string& id) {

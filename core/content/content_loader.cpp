@@ -101,6 +101,10 @@ constexpr Named<WeaponAim> kWeaponAims[] = {{"mount", WeaponAim::Mount}, {"free"
 constexpr Named<WeaponStat> kWeaponStats[] = {
     {"damage", WeaponStat::Damage}, {"cooldown", WeaponStat::Cooldown}, {"charges", WeaponStat::Charges},
     {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash}};
+// M5.4 planet ability effect kinds.
+constexpr Named<AbilityEffectKind> kAbilityEffectKinds[] = {
+    {"ring", AbilityEffectKind::Ring}, {"slow", AbilityEffectKind::Slow},
+    {"push", AbilityEffectKind::Push}, {"stripShields", AbilityEffectKind::StripShields}};
 // M5.6: stats a level-up card may modify.
 constexpr Named<CardStat> kCardStats[] = {
     {"damage", CardStat::Damage},       {"fireRate", CardStat::FireRate},
@@ -1223,6 +1227,58 @@ struct Loader {
     db.weapons.push_back(std::move(w));
   }
 
+  // M5.4: content/abilities/<id>.json. { "id", "name", "description",
+  // "cooldown" (s), "duration" (s, 0 = instant), "lightCharged" (default
+  // true), "effects": [{ "kind": "ring" | "slow" | "push" | "stripShields",
+  // "reach", "damage" + "damageType" (ring), "amount" (slow: fraction,
+  // push: distance), "falling" (slow) }], "visual": { "color" } }.
+  void read_ability(const Obj& o, const std::string& stem) {
+    AbilityDef a;
+    if (!read_id(o, stem, db.abilityIds, db.abilities.size(), a.id)) return;
+    a.name = a.id;
+    if (o.has("name")) o.str("name", a.name);
+    if (o.has("description")) o.str("description", a.description);
+    o.num("cooldown", a.cooldown, Range{0.5, false, 600.0});
+    if (o.has("duration")) o.num("duration", a.duration, Range{0.0, false, 120.0});
+    if (o.has("lightCharged")) o.boolean("lightCharged", a.lightCharged);
+    if (const Value* list = o.array("effects")) {
+      if (list->array.empty()) o.field_error("effects", "must not be empty");
+      for (size_t i = 0; i < list->array.size(); ++i) {
+        const Obj e = o.element("effects", *list, i);
+        if (!e.valid()) continue;
+        AbilityEffectDef fx;
+        if (!e.named("kind", kAbilityEffectKinds, fx.kind)) continue;
+        if (e.has("reach")) e.num("reach", fx.reach, kNonNeg);
+        switch (fx.kind) {
+          case AbilityEffectKind::Ring:
+            e.num("damage", fx.damage, kPositive);
+            if (e.has("damageType")) e.named("damageType", kDamageTypes, fx.damageType);
+            if (!(fx.reach > 0.0f)) e.field_error("reach", "a ring needs a reach > 0");
+            if (!(a.duration > 0.0f)) e.error("a ring sweeps over the ability's duration: set 'duration' > 0");
+            break;
+          case AbilityEffectKind::Slow:
+            e.num("amount", fx.amount, Range{0.0, true, kMaxSlow});
+            if (e.has("falling")) e.boolean("falling", fx.falling);
+            if (!(a.duration > 0.0f)) e.error("a slow lasts the ability's duration: set 'duration' > 0");
+            break;
+          case AbilityEffectKind::Push:
+            e.num("amount", fx.amount, Range{0.0, true, 1000.0});
+            break;
+          case AbilityEffectKind::StripShields:
+          case AbilityEffectKind::Count:
+            break;
+        }
+        a.effects.push_back(fx);
+      }
+    }
+    if (a.duration > a.cooldown) o.field_error("duration", "must not exceed 'cooldown' (it starts at the activation)");
+    if (o.has("visual")) {
+      const Obj v = o.object("visual");
+      if (v.valid() && v.has("color")) v.str("color", a.visual.color);
+    }
+    db.abilities.push_back(std::move(a));
+  }
+
   // M4.2: content/enemy_planets/<id>.json.
   void read_enemy_planet(const Obj& o, const std::string& stem) {
     EnemyPlanetDef p;
@@ -1873,6 +1929,12 @@ const char* weapon_stat_name(WeaponStat stat) {  // M5.1
   return "";
 }
 
+const char* ability_effect_kind_name(AbilityEffectKind kind) {  // M5.4
+  for (const auto& k : kAbilityEffectKinds)
+    if (k.value == kind) return k.name;
+  return "";
+}
+
 bool load_content_from_strings(const std::map<std::string, std::string>& files, ContentDB& out,
                                std::vector<std::string>& errors) {
   const size_t errorsBefore = errors.size();
@@ -1915,6 +1977,8 @@ bool load_content_from_strings(const std::map<std::string, std::string>& files, 
       loader.read_weapon(o, stem);
     } else if (category == "cards") {  // M5.6
       loader.read_card(o, stem);
+    } else if (category == "abilities") {  // M5.4
+      loader.read_ability(o, stem);
     } else {
       errors.push_back(kv.first + ": unknown content category '" + category + "'");
     }
