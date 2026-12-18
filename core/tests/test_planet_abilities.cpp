@@ -227,6 +227,24 @@ TEST_CASE("M5.4 abilities: the cooldown is light-charged by the lit share of the
   CHECK(ticksToReady(0) == none);
 }
 
+TEST_CASE("M5.4 x M5.7: lightCharge cards speed the lit ability cooldown too") {
+  ContentDB db = tinyContent();
+  addAbilities(db);
+  db.suns[0].speed = 0.0f;
+  const auto litRate = [&](float cardMult) {
+    Sim sim(sandboxConfig(db));
+    World& w = sim.world();
+    w.cardMods.lightChargeMult = cardMult;  // as a picked Sun Charged would set it
+    sim.push(cmd::placeBuilding(0, 0, kPanel, 0.0f));
+    pick(sim, db, "short");
+    sim.step();
+    REQUIRE(w.channel == doctest::Approx(1.0f));
+    return abilityChargeRate(w);
+  };
+  CHECK(litRate(1.0f) == doctest::Approx(db.rules.lightChargeMult));
+  CHECK(litRate(1.5f) == doctest::Approx(db.rules.lightChargeMult * 1.5f));
+}
+
 TEST_CASE("M5.4 abilities: Ring sweeps out to its reach and hits each enemy once") {
   ContentDB db = tinyContent();
   const int target = addAbilities(db);

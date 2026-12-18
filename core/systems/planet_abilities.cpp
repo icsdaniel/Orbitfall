@@ -5,6 +5,7 @@
 
 #include "sim/hash.h"
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/combat.h"
 #include "systems/enemies.h"
 
@@ -146,7 +147,7 @@ float abilityChargeRate(const World& world) {
   const AbilityDef* def = pickedDef(world);
   if (def == nullptr || !def->lightCharged) return 1.0f;
   const float channel = world.channel < 0.0f ? 0.0f : (world.channel > 1.0f ? 1.0f : world.channel);
-  return 1.0f + (world.content->rules.lightChargeMult - 1.0f) * channel;
+  return 1.0f + (lightChargeMult(world) - 1.0f) * channel;  // M5.7 lightCharge cards included
 }
 
 float abilityRingRadius(const World& world, int effect) {
