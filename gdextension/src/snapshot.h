@@ -450,11 +450,11 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
     v.slot = static_cast<int32_t>(i);
     v.localAngle = w.siteAngle(static_cast<uint32_t>(i));
     v.energy = b.energy;
-    v.energyMax = def.shield.energy;
+    v.energyMax = orbitfall::shieldEnergy(w, def);  // M5.7 cards
     v.online = (b.flags & kSlotShieldOffline) == 0;
     v.chargeFrac = v.online || !(def.shield.rechargeSeconds > 0.0f) ? 0.0f : b.charge / def.shield.rechargeSeconds;
     v.lit = (b.flags & (kSlotLit | kSlotShaded)) == kSlotLit;
-    v.halfWidth = 0.5f * def.shield.width;
+    v.halfWidth = 0.5f * orbitfall::shieldWidth(w, def);
     v.domeRadius = shieldDomeRadius(w, def);
     s.shields.push_back(v);
   }

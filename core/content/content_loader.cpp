@@ -110,7 +110,16 @@ constexpr Named<CardStat> kCardStats[] = {
     {"damage", CardStat::Damage},       {"fireRate", CardStat::FireRate},
     {"range", CardStat::Range},         {"income", CardStat::Income},
     {"beamWidth", CardStat::BeamWidth}, {"planetHp", CardStat::PlanetHp},
-    {"stardust", CardStat::Stardust}};
+    {"stardust", CardStat::Stardust},
+    // M5.7
+    {"rotationSpeed", CardStat::RotationSpeed}, {"shieldWidth", CardStat::ShieldWidth},
+    {"shieldEnergy", CardStat::ShieldEnergy},   {"drillHeat", CardStat::DrillHeat},
+    {"cooling", CardStat::Cooling},             {"activeCooldown", CardStat::ActiveCooldown},
+    {"lightCharge", CardStat::LightCharge},     {"litDamage", CardStat::LitDamage},
+    {"weaponDamage", CardStat::WeaponDamage},   {"weaponCooldown", CardStat::WeaponCooldown},
+    {"weaponCharges", CardStat::WeaponCharges}, {"planetRegen", CardStat::PlanetRegen},
+    {"scoutCost", CardStat::ScoutCost},         {"xpGain", CardStat::XpGain},
+    {"interest", CardStat::Interest}};
 constexpr Named<uint32_t> kTraits[] = {
     {"camo", kTraitCamo},         {"armored", kTraitArmored},
     {"shielded", kTraitShielded}, {"fast", kTraitFast},
@@ -421,6 +430,10 @@ struct Loader {
       }
     }
     if (o.has("xp")) read_xp(o.object("xp"), r.xp);  // M5.6
+    if (o.has("cards")) {  // M5.7 { "interestCap" }
+      const Obj cr = o.object("cards");
+      if (cr.valid() && cr.has("interestCap")) cr.num("interestCap", r.cards.interestCap, kNonNeg);
+    }
     if (o.has("enrage")) {  // M4.7 { "afterWaves", "countMultPerWave", "toughnessMultPerWave" }
       const Obj en = o.object("enrage");
       if (en.valid()) {
@@ -478,12 +491,13 @@ struct Loader {
         if (!e.valid()) continue;
         CardEffect fx;
         const bool statOk = e.named("stat", kCardStats, fx.stat);
-        const bool buildingStat = fx.stat == CardStat::Damage || fx.stat == CardStat::FireRate ||
-                                  fx.stat == CardStat::Range || fx.stat == CardStat::Income;
-        const bool mul = buildingStat || fx.stat == CardStat::BeamWidth;
+        const bool buildingStat = cardBuildingStat(fx.stat);
+        const bool mul = !cardAddStat(fx.stat);
         if (statOk) {
           // Multipliers stay within [0.5, 3] per stack; a card never removes a stat.
           if (mul) e.num("mul", fx.value, Range{0.5, false, 3.0});
+          else if (fx.stat == CardStat::Interest) e.num("add", fx.value, Range{0.0, true, 0.5});  // M5.7 share
+          else if (fx.stat == CardStat::WeaponCharges) e.num("add", fx.value, Range{-10.0, false, 10.0});
           else e.num("add", fx.value, Range{-1000.0, false, 1000.0});
           fx.op = mul ? ModOp::Mul : ModOp::Add;
           if (e.has(mul ? "add" : "mul"))

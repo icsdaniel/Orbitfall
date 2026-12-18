@@ -1,0 +1,8 @@
+{
+  "id": "fast_reload",
+  "name": "Fast Reload",
+  "text": "Your weapon recharges in 10% less time.",
+  "weight": 6,
+  "maxStacks": 3,
+  "effects": [{ "stat": "weaponCooldown", "mul": 0.9}]
+}

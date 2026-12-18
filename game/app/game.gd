@@ -93,6 +93,7 @@ var _ff_siege: bool = false
 var _ff_cards: bool = false
 ## M5.6 screenshots on the mock: --demo-cards opens an offer with an evolution.
 var _demo_cards: bool = false
+var _demo_cards_long: bool = false  ## M5.7: --demo-cards=long offers the longest card texts
 var _ff_endless: bool = false
 var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
@@ -161,7 +162,7 @@ func _ready() -> void:
 	if _demo:
 		_setup_demo()
 	if _demo_cards and sim.has_method(&"debug_set_card_offer"):  # M5.6
-		sim.debug_set_card_offer([0, 3, 1], 5, 1)
+		sim.debug_set_card_offer([4, 6, 5] if _demo_cards_long else [0, 3, 1], 5, 1)
 	if _demo_placement and _play == "":
 		_setup_placement_demo()
 	if _play != "":
@@ -1061,8 +1062,9 @@ func _parse_args() -> void:
 			_ff_end = true
 		elif arg == "--ff-cards":  # M5.6
 			_ff_cards = true
-		elif arg == "--demo-cards":  # M5.6 (mock)
+		elif arg == "--demo-cards" or arg == "--demo-cards=long":  # M5.6 (mock); M5.7 =long
 			_demo_cards = true
+			_demo_cards_long = arg == "--demo-cards=long"
 		elif arg == "--ff-siege":  # M4.4
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4

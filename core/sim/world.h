@@ -89,6 +89,7 @@ struct BuildingSlot {
   // multiplier on damage dealt to shields, from adjacency auras.
   float detect = 0.0f;
   float shieldDamageMult = 1.0f;
+  float litDamageMult = 1.0f;  // M5.7 cards: damage while the site is lit and unshaded (derived)
   // State (hashed): camo miss accumulator (every 1/missChance-th undetected
   // shot misses, deterministic), beam ramp time on `beamTarget`, active
   // ability cooldown and time left.
@@ -289,6 +290,21 @@ struct World {
   // Derived from cardStacks by recomputeCardMods (not hashed).
   struct CardMods {
     float beamWidthMult = 1.0f;
+    // M5.7 world stats (each read by the system owning the number, cards.h).
+    float rotSpeedMult = 1.0f;
+    float shieldWidthMult = 1.0f;
+    float shieldEnergyMult = 1.0f;
+    float drillHeatMult = 1.0f;
+    float coolingMult = 1.0f;
+    float activeCooldownMult = 1.0f;
+    float lightChargeMult = 1.0f;
+    float weaponDamageMult = 1.0f;
+    float weaponCooldownMult = 1.0f;
+    float weaponChargesAdd = 0.0f;
+    float planetRegen = 0.0f;  // HP per second while a wave runs
+    float scoutCostMult = 1.0f;
+    float xpGainMult = 1.0f;
+    float interest = 0.0f;     // share of the bank paid on WaveCleared
   } cardMods;
   // The sun beam's width with card modifiers (every reader goes through this).
   float beamWidth() const { return sun != nullptr ? sun->beamWidth * cardMods.beamWidthMult : 0.0f; }
