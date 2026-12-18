@@ -179,6 +179,7 @@ struct Snapshot {
   uint32_t waveLoop = 0;
   bool endless = false;
   orbitfall::WeaponState weapon;  // M5.1
+  float weaponMarkSize[orbitfall::kMaxWeaponMarks] = {};  // M5.8: marked enemy's radius (0 = a point)
   // --- M5.6 XP and cards ---
   float planetHpMax = 0.0f;  // cards may raise it mid-run
   float xp = 0.0f, xpToNext = 0.0f;
@@ -286,6 +287,10 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   s.waveLoop = w.waveLoop;
   s.endless = w.endless;
   s.weapon = w.weapon;  // M5.1
+  for (uint8_t m = 0; m < w.weapon.markCount; ++m) {  // M5.8
+    const uint32_t k = w.weapon.markEnemy[m];
+    s.weaponMarkSize[m] = k < w.enemies.count && w.content != nullptr ? w.content->enemies[w.enemies.type[k]].size : 0.0f;
+  }
   // M5.6
   s.planetHpMax = w.planetHpMax;
   s.xp = w.xp;

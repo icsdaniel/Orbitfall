@@ -113,6 +113,7 @@ var _demo_shield_bearing: float = NAN
 var weapon_id: String = ""
 var loadout: LoadoutPanel
 var weapon_view: WeaponView
+var marks: MarkController  # M5.8
 var _loadout_arg: bool = false
 var _weapon_preset: bool = false  # --weapon / ?weapon: no loadout unless --loadout
 var _skills_arg: bool = false
@@ -286,7 +287,9 @@ func _select_weapon() -> void:
 ## M5.1: FIRE / X. A mount weapon fires along its mount; a free weapon at the
 ## bearing under the mouse cursor (touch arms it and fires on the next tap).
 func _on_weapon_fire_requested() -> void:
-	if hud.weapon_hud.is_free_aim():
+	if hud.weapon_hud.is_marking():  # M5.8: X = LAUNCH the waiting marks
+		hud.weapon_hud.fire_at(0.0)
+	elif hud.weapon_hud.is_free_aim():
 		var world: Vector2 = camera.screen_to_world(get_viewport().get_mouse_position())
 		hud.weapon_hud.fire_at(world.angle())
 	else:
@@ -446,6 +449,9 @@ func _build_scene() -> void:
 	hud.build_menu.aim_step_requested.connect(_on_aim_step_requested)  # M2.11
 	hud.build_menu.closed.connect(_on_menu_closed)
 	actives = ActivesController.new(sim, planet_view, hud.quick_bar)  # M5.3
+	marks = MarkController.new(sim, self)  # M5.8: tap / Tab / T marking for Target Missiles
+	add_child(marks)
+	weapon_view.marks = marks
 
 
 func _start_run(new_seed: int) -> void:
@@ -716,6 +722,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 		return
 	# Building happens in the Build view (BRIEF §4.1). In the Watch view a tap on
 	# or near the planet goes to the Build view; elsewhere it only deselects.
+	if marks.tap_enemy(screen_pos):  # M5.8: a tap on an enemy marks it (Watch and Map)
+		return
 	if bands.band == BandController.Band.MAP:  # M4.1: pick an enemy planet
 		clear_selection()
 		hud.map_overlay.selected_index = hud.map_overlay.planet_at(screen_pos)
@@ -723,6 +731,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 				<= float(sim.get_planet_radius()) * camera.get_zoom_value() + _slot_pick_px:
 			bands.go_to(BandController.Band.SURFACE)
 			_tap_switched_view = true
+		elif hud.map_overlay.selected_index < 0:
+			marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
 		return
 	if bands.band != BandController.Band.SURFACE:
 		clear_selection()
@@ -737,6 +747,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 		if screen_pos.distance_to(world_to_screen(Vector2.ZERO)) <= r * 1.6 + _slot_pick_px:
 			bands.go_to(BandController.Band.SURFACE)
 			_tap_switched_view = true
+		else:
+			marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
 		return
 	_tap_switched_view = false
 	_select_site(_site_at_screen(screen_pos))

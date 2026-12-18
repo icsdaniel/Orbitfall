@@ -6,6 +6,9 @@ extends PanelContainer
 ## "mount" weapon fires along its mount at once (rotation aims it); a "free"
 ## weapon arms on FIRE and fires at the next tap on the screen (mouse: X fires
 ## at the cursor). K or SKILLS opens the skill tree. Hidden until a weapon is picked.
+## M5.8: a marking weapon (Target Missiles) shows its marks left as pips and
+## FIRE becomes LAUNCH (with the marks waiting and the seconds to the salvo);
+## marks themselves come from taps on enemies (MarkController).
 
 signal fire_requested  # a mount weapon, or X with no cursor
 signal skills_requested
@@ -96,14 +99,26 @@ func refresh() -> void:
 	_lit.text = ("%sx LIT" % num(float(_info.get("light_mult", 2.0)))) if bool(_info.get("lit", false)) else "dark"
 	_lit.add_theme_color_override(&"font_color", Palette.LIT if bool(_info.get("lit", false)) else Palette.TEXT_DIM)
 	fire_button.disabled = charges <= 0 or int(sim.get_phase()) != 1
-	if fire_button.disabled:
+	if is_marking():  # M5.8: LAUNCH the waiting marks now
+		var waiting: int = int(_info.get("marks", 0))
+		fire_button.disabled = waiting <= 0 or int(sim.get_phase()) != 1
+		fire_button.text = ("LAUNCH %d · %ss" % [waiting, num(snappedf(float(_info.get("salvo_in", 0.0)), 0.1))]) \
+				if waiting > 0 else "TAP ENEMY"
 		armed = false
-	fire_button.text = "TAP TARGET" if armed else "FIRE  X"
+	else:
+		if fire_button.disabled:
+			armed = false
+		fire_button.text = "TAP TARGET" if armed else "FIRE  X"
 	var points: int = int(_info.get("skill_points", 0))
 	skills_button.text = "SKILLS (%d)" % points if points > 0 else "SKILLS  K"
 	# M5.6: level-ups earn the points; the badge says one waits to be spent.
 	skills_badge.visible = points > 0
 	skills_badge.text = "+%d" % points
+
+
+## M5.8: the weapon marks targets (taps mark, FIRE / X launches).
+func is_marking() -> bool:
+	return bool(_info.get("marking", false))
 
 
 func is_free_aim() -> bool:
@@ -118,7 +133,9 @@ func fire_at(bearing: float) -> void:
 
 
 func _on_fire_pressed() -> void:
-	if is_free_aim():
+	if is_marking():
+		fire_at(0.0)  # LAUNCH
+	elif is_free_aim():
 		armed = not armed
 	else:
 		fire_requested.emit()
@@ -145,7 +162,8 @@ static func num(v: float) -> String:
 
 
 const STAT_NAMES: Dictionary[String, String] = {
-	"damage": "Damage", "cooldown": "Reload", "charges": "Charges", "range": "Range", "splash": "Splash"}
+	"damage": "Damage", "cooldown": "Reload", "charges": "Charges", "range": "Range", "splash": "Splash",
+	"salvo": "Missiles per mark", "delay": "Salvo delay"}  # M5.8
 
 
 ## "Damage +25%", "Charges +1", "Reload -10%" for one {stat, op, value} modifier.
@@ -176,7 +194,20 @@ static func reject_text(command: String, reason: String) -> String:
 				return "Weapon reloading"
 			"WrongPhase":
 				return "Weapons fire during a wave"
+			"NotAllowed":  # M5.8: LAUNCH with no mark waiting
+				return "Tap an enemy to mark it first"
 		return "Can't fire now"
+	if command == "MarkTarget":  # M5.8
+		match reason:
+			"OutOfRange":
+				return "Out of missile range"
+			"ActiveNotReady":
+				return "No marks left: recharging"
+			"WrongPhase":
+				return "Mark targets during a wave"
+			"NoWeapon":
+				return "No weapon picked"
+		return "Can't mark more targets"
 	if command == "UnlockWeaponNode":
 		match reason:
 			"Unaffordable":
