@@ -297,3 +297,21 @@ func test_option_text_reads_the_m5_5_kinds() -> void:
 		"radius": 40.0}, 2.0)).is_equal("6 meteors: 4 explosive damage each in 40, where you aim")
 	assert_str(AbilityButton.effect_text({"kind": "lightArc", "amount": 0.26}, 12.0)) \
 		.is_equal("Lit arc 15 deg wider on each side for 12s")
+
+
+func test_loadout_row_of_six_abilities_fits_the_screen_and_scrolls_to_the_pick() -> void:
+	var game: Game = _make_game(true)
+	game.planet_picker.confirm()
+	var loadout: LoadoutPanel = game.loadout
+	loadout.show_section(1)
+	await await_idle_frame()
+	var width: float = game.get_viewport().get_visible_rect().size.x
+	var row: Control = loadout.card(1, 0).get_parent().get_parent() as Control
+	assert_float(row.size.x).is_less_equal(width)
+	loadout._input(key(KEY_6, true))
+	await await_idle_frame()
+	assert_bool(loadout.card_in_view(1, 5)).is_true()
+	assert_bool(loadout.card_in_view(1, 0)).is_false()
+	loadout._input(key(KEY_1, true))
+	await await_idle_frame()
+	assert_bool(loadout.card_in_view(1, 0)).is_true()
