@@ -10,12 +10,17 @@ extends ColorRect
 ## rows of full cards do not fit a landscape phone); a tab per section above
 ## them names the current pick ("Weapon: Slingshot") and a tap on it switches
 ## to it. A second tap on the selected card goes to the next section.
+## M5.5: a row wider than the screen (six abilities) scrolls sideways (drag,
+## wheel; the selected card is scrolled into view, so 1-9 and the arrows reach
+## every card).
 ## Built in code; Game opens it after the planet picker and after Restart.
 
 signal confirmed(choices: Dictionary)  # section key -> chosen option id
 
 const CARD_SIZE: Vector2 = Vector2(320.0, 330.0)
 const SELECTED_BORDER: Color = Color(1.0, 0.86, 0.45)
+const CARD_GAP: float = 18.0
+const SIDE_MARGIN: float = 24.0  # M5.5: room left on each side of a scrolled row
 
 var _box: VBoxContainer
 var _tabs: HBoxContainer  # M5.4: one tab per section, shown with two or more
@@ -77,8 +82,13 @@ func add_section(key: String, title: String, options: Array[Dictionary], current
 	row.add_child(head)
 	var cards_row: HBoxContainer = HBoxContainer.new()
 	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cards_row.add_theme_constant_override(&"separation", 18)
-	row.add_child(cards_row)
+	cards_row.add_theme_constant_override(&"separation", int(CARD_GAP))
+	var scroll: ScrollContainer = ScrollContainer.new()  # M5.5: wide rows scroll sideways
+	scroll.name = "Scroll"
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	scroll.add_child(cards_row)
+	row.add_child(scroll)
 	_box.add_child(row)
 	_box.move_child(row, _launch.get_index())
 	var index: int = _sections.size()
@@ -88,7 +98,7 @@ func add_section(key: String, title: String, options: Array[Dictionary], current
 	tab.pressed.connect(show_section.bind(index))
 	_tabs.add_child(tab)
 	var section: Dictionary = {"key": key, "title": title, "options": options, "cards": [], "selected": 0,
-		"row": row, "head": head, "tab": tab}
+		"row": row, "head": head, "tab": tab, "scroll": scroll}
 	var cards: Array[Button] = []
 	for i: int in options.size():
 		var card: Button = _make_card(index, i, options[i])
@@ -244,6 +254,7 @@ func _make_card(section: int, index: int, option: Dictionary) -> Button:
 	b.name = "Option_%s" % str(option.get("id", index))
 	b.custom_minimum_size = CARD_SIZE
 	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_filter = Control.MOUSE_FILTER_PASS  # M5.5: a drag over the cards scrolls a wide row
 	b.pressed.connect(_on_card_pressed.bind(section, index))
 	var box: VBoxContainer = VBoxContainer.new()
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -267,7 +278,28 @@ func _make_card(section: int, index: int, option: Dictionary) -> Button:
 	return b
 
 
+## M5.5: each row as wide as its cards, at most the screen less the margins.
+func _fit_rows() -> void:
+	var room: float = maxf(get_viewport_rect().size.x - 2.0 * SIDE_MARGIN, CARD_SIZE.x) if is_inside_tree() \
+		else INF
+	for section: Dictionary in _sections:
+		var n: int = (section["cards"] as Array).size()
+		var want: float = n * CARD_SIZE.x + maxi(n - 1, 0) * CARD_GAP
+		var scroll: ScrollContainer = section["scroll"]
+		scroll.custom_minimum_size = Vector2(minf(want, room), CARD_SIZE.y + (16.0 if want > room else 0.0))
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if want > room \
+			else ScrollContainer.SCROLL_MODE_DISABLED
+
+
+## True when card `index` of `section` lies wholly inside its row's view.
+func card_in_view(section: int, index: int) -> bool:
+	var scroll: ScrollContainer = _sections[section]["scroll"]
+	var left: float = index * (CARD_SIZE.x + CARD_GAP) - float(scroll.scroll_horizontal)
+	return left >= -0.5 and left + CARD_SIZE.x <= scroll.custom_minimum_size.x + 0.5
+
+
 func _restyle() -> void:
+	_fit_rows()
 	var tabbed: bool = _sections.size() > 1
 	_tabs.visible = tabbed
 	for s: int in _sections.size():
@@ -284,6 +316,17 @@ func _restyle() -> void:
 		_style_card(tab_button, s == _active)
 		for i: int in cards.size():
 			_style_card(cards[i], i == int(_sections[s]["selected"]))
+		if pick >= 0 and pick < cards.size():  # M5.5: keep the pick in view
+			_scroll_to(_sections[s]["scroll"], pick)
+
+
+func _scroll_to(scroll: ScrollContainer, index: int) -> void:
+	var view: float = scroll.custom_minimum_size.x
+	var left: float = index * (CARD_SIZE.x + CARD_GAP)
+	if left < float(scroll.scroll_horizontal):
+		scroll.scroll_horizontal = int(left)
+	elif left + CARD_SIZE.x > float(scroll.scroll_horizontal) + view:
+		scroll.scroll_horizontal = int(ceilf(left + CARD_SIZE.x - view))
 
 
 func _style_card(b: Button, selected: bool) -> void:

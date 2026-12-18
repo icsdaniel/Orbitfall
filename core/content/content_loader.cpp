@@ -107,7 +107,9 @@ constexpr Named<WeaponStat> kWeaponStats[] = {
 // M5.4 planet ability effect kinds.
 constexpr Named<AbilityEffectKind> kAbilityEffectKinds[] = {
     {"ring", AbilityEffectKind::Ring}, {"slow", AbilityEffectKind::Slow},
-    {"push", AbilityEffectKind::Push}, {"stripShields", AbilityEffectKind::StripShields}};
+    {"push", AbilityEffectKind::Push}, {"stripShields", AbilityEffectKind::StripShields},
+    {"spin", AbilityEffectKind::Spin}, {"meteor", AbilityEffectKind::Meteor},  // M5.5
+    {"lightArc", AbilityEffectKind::LightArc}};
 // M5.6: stats a level-up card may modify.
 constexpr Named<CardStat> kCardStats[] = {
     {"damage", CardStat::Damage},       {"fireRate", CardStat::FireRate},
@@ -1329,6 +1331,10 @@ struct Loader {
   // true), "effects": [{ "kind": "ring" | "slow" | "push" | "stripShields",
   // "reach", "damage" + "damageType" (ring), "amount" (slow: fraction,
   // push: distance), "falling" (slow) }], "visual": { "color" } }.
+  // M5.5 kinds: "spin" ("amount" top speed x, "accel" acceleration x,
+  // default = amount), "meteor" ("count", "damage" + "damageType", "radius",
+  // "spread", "reach" = farthest target altitude; makes the ability targeted)
+  // and "lightArc" ("amount" rad of extra lit arc per side).
   void read_ability(const Obj& o, const std::string& stem) {
     AbilityDef a;
     if (!read_id(o, stem, db.abilityIds, db.abilities.size(), a.id)) return;
@@ -1360,6 +1366,25 @@ struct Loader {
             break;
           case AbilityEffectKind::Push:
             e.num("amount", fx.amount, Range{0.0, true, 1000.0});
+            break;
+          case AbilityEffectKind::Spin:  // M5.5
+            e.num("amount", fx.amount, Range{1.0, false, 10.0});
+            fx.accel = fx.amount;
+            if (e.has("accel")) e.num("accel", fx.accel, Range{1.0, false, 10.0});
+            if (!(a.duration > 0.0f)) e.error("a spin boost lasts the ability's duration: set 'duration' > 0");
+            break;
+          case AbilityEffectKind::Meteor:  // M5.5
+            e.integer("count", fx.count, Range{1.0, false, static_cast<double>(kMaxAbilityMeteors)});
+            e.num("damage", fx.damage, kPositive);
+            if (e.has("damageType")) e.named("damageType", kDamageTypes, fx.damageType);
+            e.num("radius", fx.radius, Range{0.0, true, 500.0});
+            if (e.has("spread")) e.num("spread", fx.spread, Range{0.0, false, 500.0});
+            if (!(a.duration > 0.0f)) e.error("meteors strike over the ability's duration: set 'duration' > 0");
+            a.targeted = true;
+            break;
+          case AbilityEffectKind::LightArc:  // M5.5
+            e.num("amount", fx.amount, Range{0.0, true, 1.5});
+            if (!(a.duration > 0.0f)) e.error("a light arc lasts the ability's duration: set 'duration' > 0");
             break;
           case AbilityEffectKind::StripShields:
           case AbilityEffectKind::Count:

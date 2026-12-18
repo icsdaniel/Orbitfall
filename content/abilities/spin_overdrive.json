@@ -1,0 +1,9 @@
+{
+  "id": "spin_overdrive", "name": "Spin Overdrive",
+  "description": "The core roars: the planet spins twice as fast and turns on a coin for 8 s. Chase the beam, dodge a shadow.",
+  "cooldown": 40, "duration": 8,
+  "effects": [
+    {"kind": "spin", "amount": 2, "accel": 2.5}
+  ],
+  "visual": {"color": "ability.spin_overdrive"}
+}

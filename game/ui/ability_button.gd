@@ -8,8 +8,12 @@ extends Button
 ## dot while lit, its name under it and the key in the corner. Fires only from
 ## the player (Q2): a tap / click, or R. Bottom right, above START WAVE (right
 ## thumb; the weapon sits on the left thumb). Hidden until an ability is picked.
+## M5.5: a targeted ability (Meteor Call) needs a point: a tap / click on the
+## button arms it ("TAP TARGET") and the next tap on the world fires there
+## (the game calls activate_at); R fires at the mouse cursor (aim_requested).
 
 signal activate_requested
+signal aim_requested  ## M5.5: R on a targeted ability: fire at the cursor
 
 const SIZE: float = 104.0
 const KEY_TEXT: String = "R"
@@ -22,6 +26,8 @@ var full: float = 1.0  ## the ability's cooldown
 var running: float = 0.0  ## seconds of effect left
 var rate: float = 1.0  ## cooldown speed now (1 .. light_mult)
 var in_wave: bool = false
+var targeted: bool = false  ## M5.5: fires at a point (activate_at)
+var armed: bool = false  ## M5.5: waiting for the target tap
 
 
 func _init() -> void:
@@ -32,7 +38,7 @@ func _init() -> void:
 	custom_minimum_size = Vector2(SIZE, SIZE + 24.0)
 	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
 		add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	pressed.connect(func() -> void: activate_requested.emit())
+	pressed.connect(_on_pressed)
 
 
 ## Pulls SimServer.get_ability() into the widget.
@@ -51,6 +57,9 @@ func refresh() -> void:
 	running = maxf(float(info.get("active", 0.0)), 0.0)
 	rate = float(info.get("rate", 1.0))
 	in_wave = int(sim.get_phase()) == 1
+	targeted = bool(info.get("targeted", false))
+	if not targeted or not in_wave or not is_ready():
+		armed = false
 	tooltip_text = ability_name
 	queue_redraw()
 
@@ -75,13 +84,34 @@ func activate() -> void:
 		sim.activate_ability()
 
 
+## M5.5: fires a targeted ability at world point `point`.
+func activate_at(point: Vector2) -> void:
+	armed = false
+	queue_redraw()
+	if sim != null and sim.has_method(&"activate_ability_at"):
+		sim.activate_ability_at(point.x, point.y)
+
+
+## Tap / click: fires, or for a targeted ability arms (a second tap disarms).
+## A targeted ability that is not ready fires anyway so the refusal toasts.
+func _on_pressed() -> void:
+	if targeted and is_ready() and in_wave:
+		armed = not armed
+		queue_redraw()
+	else:
+		activate_requested.emit()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo or not visible:
 		return
 	var code: int = key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
 	if code == KEY_R:
-		activate_requested.emit()
+		if targeted and is_ready() and in_wave:
+			aim_requested.emit()
+		else:
+			activate_requested.emit()
 		get_viewport().set_input_as_handled()
 
 
@@ -117,7 +147,14 @@ func _draw() -> void:
 		draw_string(font, c + Vector2(-r - 2.0, -r + 12.0), QuickBarEntry.mult_text(rate),
 			HORIZONTAL_ALIGNMENT_LEFT, 44.0, 16, Palette.LIT)
 	draw_string(font, c + Vector2(-r, r - 2.0), KEY_TEXT, HORIZONTAL_ALIGNMENT_LEFT, 20.0, 16, Palette.TEXT_DIM)
-	draw_string(font, Vector2(0.0, SIZE + 18.0), ability_name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 17, color)
+	var label: String = "TAP TARGET" if armed else ability_name
+	draw_string(font, Vector2(0.0, SIZE + 18.0), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, 17,
+		Palette.TEXT if armed else color)
+	if armed:  # M5.5: a crosshair over the glyph
+		draw_arc(c, r * 0.86, 0.0, TAU, 48, Palette.TEXT, 3.0, true)
+		for k: int in 4:
+			var dir: Vector2 = Vector2.from_angle(k * PI * 0.5)
+			draw_line(c + dir * r * 0.7, c + dir * r * 1.0, Palette.TEXT, 3.0, true)
 
 
 ## Loadout option cards for SimServer.get_ability_defs().
@@ -153,6 +190,16 @@ static func effect_text(effect: Dictionary, duration: float) -> String:
 			return "Pushes enemies %s out, %s" % [WeaponHud.num(float(effect.get("amount", 0.0))), where]
 		"stripShields":
 			return "Strips shields %s" % where
+		"spin":  # M5.5
+			return "Spins %sx as fast (%sx acceleration) for %ss" % [WeaponHud.num(float(effect.get("amount", 1.0))),
+				WeaponHud.num(float(effect.get("accel", 1.0))), WeaponHud.num(duration)]
+		"meteor":
+			return "%d meteors: %s %s damage each in %s, where you aim" % [int(effect.get("count", 0)),
+				WeaponHud.num(float(effect.get("damage", 0.0))), str(effect.get("damage_type", "")),
+				WeaponHud.num(float(effect.get("radius", 0.0)))]
+		"lightArc":
+			return "Lit arc %s deg wider on each side for %ss" % [
+				WeaponHud.num(snappedf(rad_to_deg(float(effect.get("amount", 0.0))), 1.0)), WeaponHud.num(duration)]
 	return str(effect.get("kind", ""))
 
 
@@ -168,4 +215,6 @@ static func reject_text(command: String, reason: String) -> String:
 			return "Ability recharging"
 		"WrongPhase":
 			return "Abilities fire during a wave" if command == "ActivateAbility" else "The ability is set for this run"
+		"NoTarget":  # M5.5
+			return "Tap a target for the ability"
 	return "Can't use the ability now"

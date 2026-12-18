@@ -846,17 +846,28 @@ enum class AbilityEffectKind : uint8_t {
   Slow,          // enemies (and with `falling`, falling objects) within `reach` slowed by `amount` while it runs
   Push,          // at activation: enemies within `reach` pushed `amount` world units outward
   StripShields,  // at activation: enemies within `reach` lose their shield
+  // M5.5:
+  Spin,          // while it runs: the planet's top spin speed x `amount`, its spin acceleration x `accel`
+  Meteor,        // `count` meteors strike around the commanded target point over the duration (targeted)
+  LightArc,      // while it runs: the lit arc reaches `amount` rad further on each side of the beam
   Count
 };
 const char* ability_effect_kind_name(AbilityEffectKind kind);  // JSON name ("ring")
+inline constexpr int kMaxAbilityMeteors = 32;  // M5.5: meteors per Meteor effect at most
 
 struct AbilityEffectDef {
   AbilityEffectKind kind = AbilityEffectKind::Ring;
   float reach = 0.0f;   // altitude above the surface it covers; 0 = everywhere
   float damage = 0.0f;  // Ring: per enemy hit
   DamageType damageType = DamageType::Energy;
-  float amount = 0.0f;  // Slow: speed fraction taken off (0..kMaxSlow); Push: distance
+  float amount = 0.0f;  // Slow: speed fraction taken off (0..kMaxSlow); Push: distance;
+                        // Spin: top speed multiplier; LightArc: extra lit arc per side (rad)
   bool falling = false; // Slow: falling objects too
+  // M5.5
+  float accel = 0.0f;   // Spin: acceleration multiplier (defaults to `amount`)
+  int count = 0;        // Meteor: meteors, struck one after another over the duration
+  float radius = 0.0f;  // Meteor: blast radius of each meteor (reaches enemy discs)
+  float spread = 0.0f;  // Meteor: meteors land within this distance of the target
 };
 
 struct AbilityDef {
@@ -866,6 +877,7 @@ struct AbilityDef {
   float cooldown = 30.0f;  // seconds at 1x, from the activation
   float duration = 0.0f;   // seconds the effects run (0 = instant only)
   bool lightCharged = true;
+  bool targeted = false;   // M5.5 (derived): an effect needs a target point (Meteor)
   std::vector<AbilityEffectDef> effects;
   VisualDef visual;
 };

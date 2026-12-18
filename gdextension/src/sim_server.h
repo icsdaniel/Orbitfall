@@ -367,11 +367,16 @@ class SimServer : public Node {
   // (reason NoAbility / ActiveNotReady / WrongPhase).
   void select_ability(int64_t index);
   void activate_ability();
+  // M5.5: a targeted ability (Meteor Call) fires at world point (x, y);
+  // without one it is refused with NoTarget.
+  void activate_ability_at(double x, double y);
   // The run's ability: {index (-1 = none), locked, activations, rate (cooldown
   // speed now, 1 .. light_mult), lit (rate > 1: panels in the beam),
   // light_mult; once picked also id, name, color, light_charged, cooldown (s
   // left at 1x), cooldown_max, cooldown_frac (0..1 recharged), ready, active
-  // (s of effect left), elapsed, duration, effects}.
+  // (s of effect left), elapsed, duration, effects; M5.5: targeted, target
+  // (Vector2), meteors [{x, y, struck, radius, at}] while running, spin_mult,
+  // lit_arc_bonus and lit_half_arc (rad)}.
   Dictionary get_ability() const;
   // --- M5.4 (end) ---
 
