@@ -1,0 +1,8 @@
+{
+  "id": "sunforged",
+  "name": "Sunforged",
+  "text": "Towers in the sun beam deal 10% more damage.",
+  "weight": 8,
+  "maxStacks": 3,
+  "effects": [{ "stat": "litDamage", "mul": 1.1, "kinds": ["tower"]}]
+}

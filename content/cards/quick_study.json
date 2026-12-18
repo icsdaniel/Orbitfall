@@ -1,0 +1,8 @@
+{
+  "id": "quick_study",
+  "name": "Quick Study",
+  "text": "Gain 10% more XP.",
+  "weight": 5,
+  "maxStacks": 3,
+  "effects": [{ "stat": "xpGain", "mul": 1.1 }]
+}

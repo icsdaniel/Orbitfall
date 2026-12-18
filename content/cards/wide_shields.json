@@ -1,0 +1,8 @@
+{
+  "id": "wide_shields",
+  "name": "Wide Shields",
+  "text": "Shield arcs are 15% wider.",
+  "weight": 6,
+  "maxStacks": 3,
+  "effects": [{ "stat": "shieldWidth", "mul": 1.15}]
+}

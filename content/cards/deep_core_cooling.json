@@ -1,0 +1,13 @@
+{
+  "id": "deep_core_cooling",
+  "name": "Deep Core Cooling",
+  "text": "Drills heat 25% slower; coolers cool 20% more.",
+  "weight": 12,
+  "maxStacks": 1,
+  "evolution": true,
+  "requires": { "cards": [{ "card": "heat_sinks", "stacks": "max" }], "buildings": ["drill"] },
+  "effects": [
+    { "stat": "drillHeat", "mul": 0.75 },
+    { "stat": "cooling", "mul": 1.2 }
+  ]
+}

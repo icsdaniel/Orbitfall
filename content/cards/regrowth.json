@@ -1,0 +1,8 @@
+{
+  "id": "regrowth",
+  "name": "Regrowth",
+  "text": "The planet heals 0.1 HP per second during waves.",
+  "weight": 5,
+  "maxStacks": 3,
+  "effects": [{ "stat": "planetRegen", "add": 0.1 }]
+}

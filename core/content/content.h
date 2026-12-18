@@ -684,6 +684,10 @@ struct XpRulesDef {
   float growth = 1.25f;
 };
 
+struct CardRulesDef {  // M5.7 rules.json "cards"
+  float interestCap = 40.0f;  // most stardust the interest stat pays per cleared wave
+};
+
 struct RulesDef {  // content/rules.json: global tunables
   int tickRate = 30;
   float killBounty = 1.0f;  // multiplier on EnemyDef::bounty
@@ -717,6 +721,7 @@ struct RulesDef {  // content/rules.json: global tunables
   EnrageRulesDef enrage;    // M4.7
   WeaponRulesDef weapons;   // M5.1
   XpRulesDef xp;            // M5.6
+  CardRulesDef cards;       // M5.7
 };
 
 // --- M5.6 level-up cards (content/cards/*.json) -------------------------------
@@ -726,14 +731,40 @@ struct RulesDef {  // content/rules.json: global tunables
 // for buildings matching `kinds` / `building`), world stats are read by the
 // systems that use them (World::cardMods), Stardust and PlanetHp apply once per
 // pick. No card id appears in engine code.
-enum class CardStat : uint8_t { Damage, FireRate, Range, Income, BeamWidth, PlanetHp, Stardust, Count };
+//
+// M5.7 adds world stats (each read by the system that owns the number):
+// rotationSpeed (planet max spin and acceleration), shieldWidth / shieldEnergy
+// (every Shield's arc and full energy), drillHeat (heat rise of overheating
+// drills), cooling (coolers), activeCooldown (tower actives), lightCharge
+// (rules.lightChargeMult, the lit recharge speed-up), litDamage (a building
+// stat: damage while the site is lit and unshaded), weaponDamage / weaponCooldown /
+// weaponCharges (the M5.1 weapon), planetRegen (HP/s during waves), scoutCost,
+// xpGain, interest (share of the banked stardust paid when a wave is cleared,
+// at most rules.cards.interestCap).
+enum class CardStat : uint8_t {
+  Damage, FireRate, Range, Income, BeamWidth, PlanetHp, Stardust,
+  RotationSpeed, ShieldWidth, ShieldEnergy, DrillHeat, Cooling, ActiveCooldown, LightCharge, LitDamage,
+  WeaponDamage, WeaponCooldown, WeaponCharges, PlanetRegen, ScoutCost, XpGain, Interest, Count
+};
+inline constexpr int kCardStatCount = static_cast<int>(CardStat::Count);
+// Building stats multiply the slot multipliers (filter `kinds` / `building`).
+inline constexpr bool cardBuildingStat(CardStat s) {
+  return s == CardStat::Damage || s == CardStat::FireRate || s == CardStat::Range || s == CardStat::Income ||
+         s == CardStat::LitDamage;
+}
+// Applied once per pick (not a lasting modifier).
+inline constexpr bool cardOnPickStat(CardStat s) { return s == CardStat::PlanetHp || s == CardStat::Stardust; }
+// "add" stats (per stack, summed); every other stat takes "mul" (per stack, multiplied).
+inline constexpr bool cardAddStat(CardStat s) {
+  return cardOnPickStat(s) || s == CardStat::WeaponCharges || s == CardStat::PlanetRegen || s == CardStat::Interest;
+}
 inline constexpr int kCardOfferSize = 3;
 inline constexpr int kMaxCardStacks = 50;
 inline constexpr uint32_t kMaxCards = 256;
 
 struct CardEffect {
   CardStat stat = CardStat::Damage;
-  ModOp op = ModOp::Mul;  // building stats and BeamWidth: Mul; PlanetHp, Stardust: Add
+  ModOp op = ModOp::Mul;  // cardAddStat(stat) ? Add : Mul
   float value = 1.0f;     // per stack
   uint32_t kinds = ~0u;   // building stats: bit per BuildingKind it affects
   int building = kNoIndex;  // building stats: only this building (index), else every kind in `kinds`

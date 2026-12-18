@@ -15,6 +15,7 @@
 #include "content/content.h"
 #include "sim/mathx.h"
 #include "sim/sim.h"
+#include "systems/cards.h"
 #include "systems/combat.h"
 #include "systems/drills.h"
 #include "systems/siege.h"
@@ -1247,14 +1248,14 @@ struct Bot {
 float weakPointRotateInput(const World& world) {
   WeakPointHint hint;
   if (world.planet == nullptr || !weakPointHint(world, hint)) return 0.0f;
-  const PlanetDef& p = *world.planet;
   const float dist = std::fabs(hint.turn);
   if (dist < 0.5f * kDeg) return 0.0f;  // lined up: let it settle
   // 70% of the fastest speed from which it can still stop in `dist`.
-  float speed = 0.7f * std::sqrt(2.0f * p.rotAccel * dist);
-  if (speed > p.rotMaxSpeed) speed = p.rotMaxSpeed;
-  if (!(p.rotMaxSpeed > 0.0f)) return 0.0f;
-  return clampf((hint.turn > 0.0f ? speed : -speed) / p.rotMaxSpeed, -1.0f, 1.0f);
+  const float maxSpeed = planetRotMaxSpeed(world);  // M5.7 rotationSpeed cards
+  float speed = 0.7f * std::sqrt(2.0f * planetRotAccel(world) * dist);
+  if (speed > maxSpeed) speed = maxSpeed;
+  if (!(maxSpeed > 0.0f)) return 0.0f;
+  return clampf((hint.turn > 0.0f ? speed : -speed) / maxSpeed, -1.0f, 1.0f);
 }
 
 int pickCardChoice(const World& world) {

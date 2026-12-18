@@ -4,6 +4,7 @@
 
 #include "sim/mathx.h"
 #include "sim/sim.h"
+#include "systems/cards.h"
 #include "systems/endless.h"
 #include "systems/enemies.h"
 #include "systems/falling.h"
@@ -94,6 +95,7 @@ void waveFlow(World& world, float /*dt*/) {
   }
 
   world.emit(EventType::WaveCleared, static_cast<int32_t>(world.waveIndex), wave->wave);
+  payInterest(world);  // M5.7 interest card stat
   world.projectiles.clear();
   ++world.waveIndex;
   if (world.waveIndex >= world.waveSet->waves.size() && wavesLoop(world)) nextLoop(world);  // M4.4

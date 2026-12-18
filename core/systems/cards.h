@@ -26,8 +26,40 @@ namespace orbitfall {
 // XP needed to go from `level` (1-based) to the next; 0 = levelling is off.
 float xpToNext(const XpRulesDef& rules, uint32_t level);
 
-// Adds XP (kills, planets); level-ups happen in the levels system.
-inline void gainXp(World& world, float amount) { world.xp += amount; }
+// Adds XP (kills, planets), times the xpGain card stat; level-ups happen in
+// the levels system.
+inline void gainXp(World& world, float amount) { world.xp += amount * world.cardMods.xpGainMult; }
+
+// --- M5.7 card-modified numbers (every reader of these goes through here) ---
+// The lit recharge speed-up of actives, shields, weapons and siege guns.
+inline float lightChargeMult(const World& world) {
+  return world.content != nullptr ? world.content->rules.lightChargeMult * world.cardMods.lightChargeMult : 1.0f;
+}
+// A Shield's arc width and full energy.
+inline float shieldWidth(const World& world, const BuildingDef& def) {
+  return def.shield.width * world.cardMods.shieldWidthMult;
+}
+inline float shieldEnergy(const World& world, const BuildingDef& def) {
+  return def.shield.energy * world.cardMods.shieldEnergyMult;
+}
+// The planet's top spin speed and acceleration.
+inline float planetRotMaxSpeed(const World& world) {
+  return world.planet != nullptr ? world.planet->rotMaxSpeed * world.cardMods.rotSpeedMult : 0.0f;
+}
+inline float planetRotAccel(const World& world) {
+  return world.planet != nullptr ? world.planet->rotAccel * world.cardMods.rotSpeedMult : 0.0f;
+}
+// Stardust a scout costs.
+inline float scoutCost(const World& world) {
+  return world.content != nullptr ? world.content->rules.scoutCost * world.cardMods.scoutCostMult : 0.0f;
+}
+
+// System (after waves): planetRegen heals the planet while a wave runs.
+void cardRegen(World& world, float dt);
+
+// Called when a wave is cleared: pays the interest card stat (a share of the
+// banked stardust, at most rules.cards.interestCap). Returns the amount paid.
+float payInterest(World& world);
 
 // System (after abilities): level-ups, evolution unlocks (CardUnlocked, a =
 // card), and the next offer while in an intermission (CardOffered, a = cards

@@ -1,0 +1,8 @@
+{
+  "id": "honed_payload",
+  "name": "Honed Payload",
+  "text": "Your weapon deals 10% more damage.",
+  "weight": 6,
+  "maxStacks": 3,
+  "effects": [{ "stat": "weaponDamage", "mul": 1.1 }]
+}

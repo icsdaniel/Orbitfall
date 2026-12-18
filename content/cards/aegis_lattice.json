@@ -1,0 +1,13 @@
+{
+  "id": "aegis_lattice",
+  "name": "Aegis Lattice",
+  "text": "Shield arcs are 20% wider and hold 25% more energy.",
+  "weight": 12,
+  "maxStacks": 1,
+  "evolution": true,
+  "requires": { "cards": [{ "card": "wide_shields", "stacks": "max" }], "buildings": ["shield"] },
+  "effects": [
+    { "stat": "shieldWidth", "mul": 1.2 },
+    { "stat": "shieldEnergy", "mul": 1.25 }
+  ]
+}

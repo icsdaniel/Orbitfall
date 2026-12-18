@@ -1,0 +1,8 @@
+{
+  "id": "quick_triggers",
+  "name": "Quick Triggers",
+  "text": "Tower actives recharge in 10% less time.",
+  "weight": 7,
+  "maxStacks": 3,
+  "effects": [{ "stat": "activeCooldown", "mul": 0.9}]
+}
