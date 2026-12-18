@@ -24,7 +24,7 @@ extends Node2D
 ## --fire presses FIRE once just before a --screenshot.
 ## M5.4: the loadout's second section is the planet ability; --ability=ID picks it
 ## without the loadout (web: ?ability=ID), --ability-fire fires it a few frames
-## before a --screenshot.
+## before a --screenshot; --loadout-ability opens the loadout on its ability section.
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -122,6 +122,7 @@ var _weapon_preset: bool = false  # --weapon / ?weapon: no loadout unless --load
 var ability_id: String = ""
 var ability_view: AbilityView
 var _ability_fire_arg: bool = false
+var _loadout_ability_arg: bool = false
 var _skills_arg: bool = false
 var _fire_arg: bool = false
 var _skill_points_arg: int = 0
@@ -281,6 +282,8 @@ func _open_loadout(force: bool = false) -> void:
 		if not abilities.is_empty():
 			loadout.add_section("ability", "Planet ability", AbilityButton.options(abilities, light_mult), ability_id)
 	loadout.open()
+	if _loadout_ability_arg:
+		loadout.show_section(1)
 
 
 func _on_loadout_confirmed(choices: Dictionary) -> void:
@@ -1021,6 +1024,9 @@ func _parse_args() -> void:
 			weapon_id = arg.get_slice("=", 1)
 		elif arg.begins_with("--ability="):  # M5.4: pick the planet ability, skip the loadout
 			ability_id = arg.get_slice("=", 1)
+		elif arg == "--loadout-ability":  # M5.4 screenshots: the loadout on its ability section
+			_loadout_arg = true
+			_loadout_ability_arg = true
 		elif arg == "--ability-fire":  # M5.4 screenshots: fire the ability before the shot
 			_ability_fire_arg = true
 		elif arg == "--loadout":  # M5.1: show the loadout even without the picker
