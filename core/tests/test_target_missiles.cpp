@@ -375,3 +375,27 @@ TEST_CASE("M5.8 missiles keep runs deterministic") {
   b.world().weapon.salvoTimer = 0.5f;
   CHECK(a.hash() != b.hash());
 }
+
+TEST_CASE("M5.8 x M5.7: weapon cards (damage, cooldown, charges) apply to missiles and marks") {
+  ContentDB db = tinyContent();
+  const Types t = addMissiles(db);
+  Sim sim(sandboxConfig(db));
+  World& w = sim.world();
+  // As picked Honed Payload / Fast Reload / Extra Magazine cards would set them.
+  w.cardMods.weaponDamageMult = 2.0f;
+  w.cardMods.weaponCooldownMult = 0.5f;
+  w.cardMods.weaponChargesAdd = 1.0f;
+  pick(sim, db);
+  const WeaponStats s = weaponStats(w);
+  CHECK(s[WeaponStat::Damage] == doctest::Approx(10.0f));
+  CHECK(s[WeaponStat::Cooldown] == doctest::Approx(1.5f));
+  CHECK(w.weapon.charges == 4);  // the mark cap: 3 + 1
+  const uint32_t a = putAt(w, t.still, 1.0f, 250.0f);
+  for (int m = 0; m < 4; ++m) sim.push(cmd::markTarget(sim.tick(), w.enemies.posX[a], w.enemies.posY[a], 1));
+  sim.step();
+  CHECK(w.weapon.markCount == 4);
+  sim.push(cmd::fireWeapon(sim.tick(), 0.0f));
+  stepN(sim, 30 * 4);
+  CHECK(missiles(w) == 0);
+  CHECK(kHuge - w.enemies.hp[a] == doctest::Approx(4.0f * 10.0f));  // four missiles at 10
+}
