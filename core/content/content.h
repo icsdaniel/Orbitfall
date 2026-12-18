@@ -624,7 +624,9 @@ inline constexpr int kWeaponNodes = 4;
 // Mount: fires along the weapon mount's normal, so rotation aims it (Q9,
 // the Slingshot). Free: fires at any bearing the command names.
 enum class WeaponAim : uint8_t { Mount, Free };
-enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Count };
+// M5.8: salvo (missiles per mark, whole number >= 1) and delay (seconds from
+// a batch's first mark to its automatic launch) are read by marking weapons.
+enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Salvo, Delay, Count };
 inline constexpr int kWeaponStatCount = static_cast<int>(WeaponStat::Count);
 const char* weapon_stat_name(WeaponStat stat);  // JSON name ("cooldown")
 
@@ -662,6 +664,14 @@ struct WeaponDef {
   WeaponStats base;  // charges is a whole number >= 1
   std::vector<WeaponBranchDef> branches;  // kWeaponBranches
   VisualDef visual;
+  // M5.8 marking weapons (Target Missiles), the "marks" block: the MarkTarget
+  // command places a mark (one charge each, so `charges` is the mark cap);
+  // `delay` after a batch's first mark (or at FireWeapon = LAUNCH) every mark
+  // gets `salvo` homing missiles from the planet that blow up with `splash`.
+  bool marks = false;
+  float missileSpeed = 260.0f;  // world units / s
+  float missileTurn = 4.0f;     // rad / s the missile may turn
+  float salvoSpread = 0.0f;     // rad between neighbouring launch points of one mark's salvo
 };
 
 // rules.json "weapons" (optional).

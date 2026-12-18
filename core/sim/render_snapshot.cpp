@@ -70,7 +70,8 @@ uint32_t fillProjectileRenderBuffer(const World& world, float* out, uint32_t max
   const float back = backstep(world, params.alpha);
   const uint32_t n = p.count < maxInstances ? p.count : maxInstances;
   for (uint32_t i = 0; i < n; ++i) {
-    const int kind = static_cast<int>(db.buildings[p.type[i]].projectile.kind);
+    // M5.8: weapon missiles (type = weapon index) draw as the larger shell.
+    const int kind = (p.flags[i] & kProjectileMissile) ? 1 : static_cast<int>(db.buildings[p.type[i]].projectile.kind);
     float* o = out + static_cast<size_t>(i) * kRenderFloatsPerInstance;
     writeTransform(o, p.posX[i] - p.velX[i] * back, p.posY[i] - p.velY[i] * back, p.velX[i],
                    p.velY[i], params.projectileRadius[kind < 2 ? kind : 0]);

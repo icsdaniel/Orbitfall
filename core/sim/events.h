@@ -53,6 +53,9 @@ enum class EventType : uint8_t {
   CardOffered,   // a = cards on offer, b = level-ups still queued
   CardPicked,    // a = card index, b = stacks held now
   CardUnlocked,  // a = card index (its prerequisites were met: evolutions enter the draw)
+  // M5.8 marking weapons (systems/weapons.h):
+  MarkPlaced,     // a = mark slot, b = enemy type marked (-1 = a point), x/y = where, value = marks waiting
+  SalvoLaunched,  // a = weapon, b = missiles launched, value = marks launched
   Count
 };
 
@@ -75,6 +78,7 @@ enum class RejectReason : int32_t {
   NoWeapon,         // M5.1: a weapon command before a weapon was picked
   NoCardOffer,      // M5.6: PickCard with no offer open
   InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer
+  OutOfRange,       // M5.8: MarkTarget beyond the weapon's reach
 };
 
 // Generic payload; each emitting system documents which fields it fills.

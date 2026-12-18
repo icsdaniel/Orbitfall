@@ -28,6 +28,7 @@ enum class CommandType : uint8_t {
   UnlockWeaponNode,  // slot = branch, id = node
   DebugGrantSkillPoints,  // id = points (debug and tests; M5.6 grants them from levels)
   PickCard,         // M5.6: id = choice in the open offer (0-based), slot = the card index expected there (-1 = any)
+  MarkTarget,       // M5.8: value / value2 = world x / y, id = pick tolerance (world units)
   Count
 };
 
@@ -130,6 +131,13 @@ inline Command unlockWeaponNode(uint32_t tick, int32_t branch, int32_t node) {  
 inline Command debugGrantSkillPoints(uint32_t tick, int32_t points) {  // M5.1
   Command c = make(tick, CommandType::DebugGrantSkillPoints);
   c.id = points;
+  return c;
+}
+inline Command markTarget(uint32_t tick, float x, float y, int32_t tolerance) {  // M5.8
+  Command c = make(tick, CommandType::MarkTarget);
+  c.value = x;
+  c.value2 = y;
+  c.id = tolerance;
   return c;
 }
 inline Command pickCard(uint32_t tick, int32_t choice, int32_t expectCard = -1) {  // M5.6

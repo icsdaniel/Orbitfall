@@ -100,7 +100,8 @@ constexpr Named<ActiveKind> kActiveKinds[] = {{"boost", ActiveKind::Boost}, {"pu
 constexpr Named<WeaponAim> kWeaponAims[] = {{"mount", WeaponAim::Mount}, {"free", WeaponAim::Free}};
 constexpr Named<WeaponStat> kWeaponStats[] = {
     {"damage", WeaponStat::Damage}, {"cooldown", WeaponStat::Cooldown}, {"charges", WeaponStat::Charges},
-    {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash}};
+    {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash},
+    {"salvo", WeaponStat::Salvo},   {"delay", WeaponStat::Delay}};  // M5.8
 // M5.6: stats a level-up card may modify.
 constexpr Named<CardStat> kCardStats[] = {
     {"damage", CardStat::Damage},       {"fireRate", CardStat::FireRate},
@@ -1169,6 +1170,22 @@ struct Loader {
       if (st.integer("charges", charges, Range{1.0, false, 20.0})) w.base[WeaponStat::Charges] = static_cast<float>(charges);
       st.num("range", w.base[WeaponStat::Range], kPositive);
       if (st.has("splash")) st.num("splash", w.base[WeaponStat::Splash], kNonNeg);
+      // M5.8 marking weapons: missiles per mark and the launch delay.
+      int salvo = 1;
+      if (st.has("salvo") && st.integer("salvo", salvo, Range{1.0, false, 8.0}))
+        w.base[WeaponStat::Salvo] = static_cast<float>(salvo);
+      else
+        w.base[WeaponStat::Salvo] = 1.0f;
+      if (st.has("delay")) st.num("delay", w.base[WeaponStat::Delay], Range{0.0, false, 30.0});
+    }
+    if (o.has("marks")) {  // M5.8 { "missileSpeed", "turnRateDeg", "spreadDeg" }
+      const Obj mk = o.object("marks");
+      if (mk.valid()) {
+        w.marks = true;
+        mk.num("missileSpeed", w.missileSpeed, kPositive);
+        if (mk.has("turnRateDeg")) mk.angle("turnRateDeg", w.missileTurn, Range{1.0, false, 3600.0});
+        if (mk.has("spreadDeg")) mk.angle("spreadDeg", w.salvoSpread, Range{0.0, false, 45.0});
+      }
     }
     if (const Value* branches = o.array("branches")) {
       if (branches->array.size() != static_cast<size_t>(kWeaponBranches))
@@ -1202,8 +1219,10 @@ struct Loader {
                 if (!mo.named("stat", kWeaponStats, mod.stat) || !mo.named("op", kModOps, mod.op)) continue;
                 double value = 0.0;
                 if (!mo.num("value", value, mod.op == ModOp::Mul ? kPositive : kAny)) continue;
-                if (mod.stat == WeaponStat::Charges && (mod.op != ModOp::Add || value != std::floor(value))) {
-                  mo.field_error("value", "'charges' takes whole-number 'add' modifiers only");
+                if ((mod.stat == WeaponStat::Charges || mod.stat == WeaponStat::Salvo) &&  // M5.8 salvo
+                    (mod.op != ModOp::Add || value != std::floor(value))) {
+                  mo.field_error("value", std::string("'") + weapon_stat_name(mod.stat) +
+                                              "' takes whole-number 'add' modifiers only");
                   continue;
                 }
                 mod.value = static_cast<float>(value);

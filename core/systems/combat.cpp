@@ -404,6 +404,10 @@ void collisions(World& world, float dt) {
   EnemyPool& e = world.enemies;
   const float pad = world.maxEnemyRadius;
   for (uint32_t i = 0; i < p.count;) {
+    if (p.flags[i] & kProjectileMissile) {  // M5.8: steered and detonated by the weapons system
+      ++i;
+      continue;
+    }
     // The path flown this tick: A -> B.
     const float bx = p.posX[i], by = p.posY[i];
     const float ax = bx - p.velX[i] * dt, ay = by - p.velY[i] * dt;

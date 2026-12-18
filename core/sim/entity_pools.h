@@ -45,6 +45,11 @@ ORBITFALL_DECLARE_POOL(EnemyPool, ORBITFALL_ENEMY_FIELDS)
   F(uint16_t, site)  /* M2.11: firing site (focus feeders) */   \
   F(uint16_t, flags) /* per-entity state bits */
 ORBITFALL_DECLARE_POOL(ProjectilePool, ORBITFALL_PROJECTILE_FIELDS)
+// M5.8: a marking weapon's homing missile (systems/weapons.cpp steers it and
+// blows it up; collisions leave it alone). For these `type` is the weapon
+// index, `lastHit` the enemy it homes on (kInvalidIndex = a point), `range` /
+// `origin` the x / y it flies to, `damage` / `splash` / `life` as usual.
+inline constexpr uint16_t kProjectileMissile = 1u << 1;
 
 // M2.10: falling objects (meteors, bombs), in world space. They fall straight
 // down a fixed world bearing, so `dist` (from the planet centre) and `bearing`

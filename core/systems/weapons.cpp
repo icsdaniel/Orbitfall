@@ -95,6 +95,171 @@ void resolveShot(World& world, const WeaponDef& def, const WeaponStats& stats, f
   world.emit(EventType::WeaponFired, world.weapon.def, hitType, endX, endY, dealt);
 }
 
+// --- M5.8 marking weapons ---
+
+// Drops the waiting marks, giving their charges back (wave over, weapon switched).
+void clearMarks(World& world, uint8_t maxCharges) {
+  WeaponState& w = world.weapon;
+  const uint32_t back = w.charges + w.markCount;
+  w.charges = static_cast<uint8_t>(back < maxCharges ? back : maxCharges);
+  w.markCount = 0;
+  w.salvoTimer = 0.0f;
+  w.launchNow = false;
+}
+
+void dropMark(WeaponState& w, uint8_t m) {
+  for (uint8_t k = m; k + 1 < w.markCount; ++k) {
+    w.markX[k] = w.markX[k + 1];
+    w.markY[k] = w.markY[k + 1];
+    w.markEnemy[k] = w.markEnemy[k + 1];
+  }
+  --w.markCount;
+}
+
+// Marks follow their enemies; one whose enemy died drops and refunds its charge.
+void trackMarks(World& world, uint8_t maxCharges) {
+  WeaponState& w = world.weapon;
+  const EnemyPool& e = world.enemies;
+  for (uint8_t m = 0; m < w.markCount;) {
+    const uint32_t k = w.markEnemy[m];
+    if (k == kInvalidIndex) {
+      ++m;
+      continue;
+    }
+    if (k >= e.count || (e.flags[k] & kEnemyDead)) {
+      dropMark(w, m);
+      if (w.charges < maxCharges) ++w.charges;
+      continue;
+    }
+    w.markX[m] = e.posX[k];
+    w.markY[m] = e.posY[k];
+    ++m;
+  }
+  if (w.markCount == 0) w.salvoTimer = 0.0f;
+}
+
+void launchSalvo(World& world, const WeaponDef& def, const WeaponStats& stats) {
+  WeaponState& w = world.weapon;
+  ProjectilePool& p = world.projectiles;
+  const float r0 = world.planet != nullptr ? world.planet->radius : 0.0f;
+  const int salvo = static_cast<int>(stats[WeaponStat::Salvo]);
+  const float speed = def.missileSpeed;
+  // Fuel: enough to reach the far edge of the range and chase a while.
+  const float life = 2.0f * (r0 + stats[WeaponStat::Range]) / speed;
+  uint32_t launched = 0;
+  for (uint8_t m = 0; m < w.markCount; ++m) {
+    const float base = std::atan2(w.markY[m], w.markX[m]);
+    for (int j = 0; j < salvo; ++j) {
+      const uint32_t k = p.add();
+      if (k == kInvalidIndex) break;  // pool full: the missile is lost
+      const float a = base + (static_cast<float>(j) - 0.5f * static_cast<float>(salvo - 1)) * def.salvoSpread;
+      const float ux = std::cos(a), uy = std::sin(a);
+      p.posX[k] = ux * r0;
+      p.posY[k] = uy * r0;
+      p.velX[k] = ux * speed;
+      p.velY[k] = uy * speed;
+      p.damage[k] = stats[WeaponStat::Damage];
+      p.splash[k] = stats[WeaponStat::Splash];
+      p.life[k] = life;
+      p.range[k] = w.markX[m];
+      p.origin[k] = w.markY[m];
+      p.lastHit[k] = w.markEnemy[m];
+      p.type[k] = static_cast<uint16_t>(w.def);
+      p.flags[k] = kProjectileMissile;
+      ++launched;
+    }
+  }
+  w.missilesLaunched += launched;
+  world.emit(EventType::SalvoLaunched, w.def, static_cast<int32_t>(launched), 0.0f, 0.0f,
+             static_cast<float>(w.markCount));
+  w.markCount = 0;
+  w.salvoTimer = 0.0f;
+  w.launchNow = false;
+}
+
+void detonate(World& world, const WeaponDef& def, uint32_t i) {
+  const ContentDB& db = *world.content;
+  EnemyPool& e = world.enemies;
+  const ProjectilePool& p = world.projectiles;
+  const float x = p.posX[i], y = p.posY[i];
+  const float damage = p.damage[i], splash = p.splash[i];
+  const uint32_t target = p.lastHit[i];
+  float dealt = 0.0f;
+  int32_t hitType = -1;
+  auto strike = [&](uint32_t k) {
+    const float d = damage * typeMultiplier(db, db.enemies[e.type[k]], def.damageType);
+    dealt += d;
+    damageEnemy(world, k, d, def.damageType);
+  };
+  if (target != kInvalidIndex && target < e.count && !(e.flags[target] & kEnemyDead)) hitType = e.type[target];
+  if (splash > 0.0f) {
+    const float reach = splash + world.maxEnemyRadius;
+    world.grid.query(x - reach, y - reach, x + reach, y + reach, [&](uint32_t k) {
+      if (e.flags[k] & kEnemyDead) return;
+      const float dx = e.posX[k] - x, dy = e.posY[k] - y;
+      const float rr = splash + db.enemies[e.type[k]].size;
+      if (dx * dx + dy * dy <= rr * rr) strike(k);
+    });
+  } else if (hitType >= 0) {
+    strike(target);
+  }
+  world.emit(EventType::WeaponFired, world.weapon.def, hitType, x, y, dealt);
+}
+
+// Steers every missile toward its mark and blows up the ones that arrived.
+// Runs before projectileMovement, which then flies them along the new velocity.
+void steerMissiles(World& world, float dt) {
+  ProjectilePool& p = world.projectiles;
+  const EnemyPool& e = world.enemies;
+  const ContentDB& db = *world.content;
+  for (uint32_t i = 0; i < p.count;) {
+    if (!(p.flags[i] & kProjectileMissile) || p.type[i] >= db.weapons.size()) {
+      ++i;
+      continue;
+    }
+    const WeaponDef& def = db.weapons[p.type[i]];
+    uint32_t& target = p.lastHit[i];
+    float hitRadius = 4.0f;
+    if (target != kInvalidIndex) {
+      if (target >= e.count || (e.flags[target] & kEnemyDead)) {
+        target = kInvalidIndex;  // lost: fly on to where it was
+      } else {
+        p.range[i] = e.posX[target];
+        p.origin[i] = e.posY[target];
+        hitRadius = db.enemies[e.type[target]].size;
+      }
+    }
+    const float dx = p.range[i] - p.posX[i], dy = p.origin[i] - p.posY[i];
+    const float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist <= hitRadius || p.life[i] <= 0.0f) {
+      detonate(world, def, i);
+      p.remove(i);
+      continue;
+    }
+    const float speed = def.missileSpeed;
+    const float step = speed * dt;
+    if (dist <= step) {  // arrives this tick
+      p.velX[i] = dx / dt;
+      p.velY[i] = dy / dt;
+    } else {
+      // Turn toward the mark at most missileTurn x dt; inside the turning
+      // circle (it would orbit) point straight at it.
+      const float cur = std::atan2(p.velY[i], p.velX[i]);
+      const float want = std::atan2(dy, dx);
+      float diff = want - cur;
+      while (diff > kPi) diff -= kTau;
+      while (diff < -kPi) diff += kTau;
+      const float maxTurn = def.missileTurn * dt;
+      float heading = want;
+      if (dist > 1.5f * speed / def.missileTurn && std::fabs(diff) > maxTurn)
+        heading = cur + (diff > 0.0f ? maxTurn : -maxTurn);
+      p.velX[i] = std::cos(heading) * speed;
+      p.velY[i] = std::sin(heading) * speed;
+    }
+    ++i;
+  }
+}
+
 }  // namespace
 
 WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCooldown) {
@@ -118,6 +283,9 @@ WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCoo
   if (out[WeaponStat::Charges] < 1.0f) out[WeaponStat::Charges] = 1.0f;
   if (out[WeaponStat::Charges] > 255.0f) out[WeaponStat::Charges] = 255.0f;
   if (out[WeaponStat::Cooldown] < minCooldown) out[WeaponStat::Cooldown] = minCooldown;
+  out[WeaponStat::Salvo] = std::floor(out[WeaponStat::Salvo] + 0.5f);  // M5.8
+  if (out[WeaponStat::Salvo] < 1.0f) out[WeaponStat::Salvo] = 1.0f;
+  if (out[WeaponStat::Salvo] > 16.0f) out[WeaponStat::Salvo] = 16.0f;
   return out;
 }
 
@@ -159,6 +327,9 @@ bool selectWeapon(World& world, int32_t weapon) {
   w.charges = static_cast<uint8_t>(weaponStats(world)[WeaponStat::Charges]);
   w.recharge = 0.0f;
   w.pending = 0;
+  w.markCount = 0;  // M5.8
+  w.salvoTimer = 0.0f;
+  w.launchNow = false;
   world.emit(EventType::WeaponSelected, weapon);
   return true;
 }
@@ -176,6 +347,14 @@ bool fireWeapon(World& world, float bearing) {
     reject(world, type, RejectReason::WrongPhase, w.def);
     return false;
   }
+  if (def->marks) {  // M5.8: LAUNCH the waiting marks now
+    if (w.markCount == 0) {
+      reject(world, type, RejectReason::NotAllowed, w.def);
+      return false;
+    }
+    w.launchNow = true;
+    return true;
+  }
   if (w.charges == 0 || w.pending >= kMaxWeaponShots) {
     reject(world, type, RejectReason::ActiveNotReady, w.def, w.recharge);
     return false;
@@ -187,6 +366,86 @@ bool fireWeapon(World& world, float bearing) {
   w.pendingBearing[w.pending++] = free ? wrapTau(bearing) : weaponMountAngle(world);
   ++w.shotsFired;
   return true;
+}
+
+bool markTarget(World& world, float x, float y, float tolerance) {
+  if (world.content == nullptr) return false;
+  const CommandType type = CommandType::MarkTarget;
+  const WeaponDef* def = pickedDef(world);
+  WeaponState& w = world.weapon;
+  if (def == nullptr) {
+    reject(world, type, RejectReason::NoWeapon);
+    return false;
+  }
+  if (!def->marks || w.markCount >= kMaxWeaponMarks) {
+    reject(world, type, RejectReason::NotAllowed, w.def);
+    return false;
+  }
+  if (!world.running()) {
+    reject(world, type, RejectReason::WrongPhase, w.def);
+    return false;
+  }
+  // The enemy under the point: nearest disc edge within the tolerance.
+  const ContentDB& db = *world.content;
+  const EnemyPool& e = world.enemies;
+  uint32_t pick = kInvalidIndex;
+  float best = tolerance;
+  for (uint32_t k = 0; k < e.count; ++k) {
+    if (e.flags[k] & kEnemyDead) continue;
+    const float dx = e.posX[k] - x, dy = e.posY[k] - y;
+    const float gap = std::sqrt(dx * dx + dy * dy) - db.enemies[e.type[k]].size;
+    if (gap < best || (pick == kInvalidIndex && gap <= best)) {
+      best = gap;
+      pick = k;
+    }
+  }
+  const float mx = pick != kInvalidIndex ? e.posX[pick] : x;
+  const float my = pick != kInvalidIndex ? e.posY[pick] : y;
+  const float reach = (world.planet != nullptr ? world.planet->radius : 0.0f) + weaponStats(world)[WeaponStat::Range];
+  const float dist = std::sqrt(mx * mx + my * my);
+  if (dist > reach) {
+    reject(world, type, RejectReason::OutOfRange, w.def, dist);
+    return false;
+  }
+  if (w.charges == 0) {
+    reject(world, type, RejectReason::ActiveNotReady, w.def, w.recharge);
+    return false;
+  }
+  const WeaponStats stats = weaponStats(world);
+  --w.charges;
+  if (w.recharge <= 0.0f) w.recharge = stats[WeaponStat::Cooldown];
+  if (w.markCount == 0) w.salvoTimer = stats[WeaponStat::Delay];
+  const uint8_t m = w.markCount++;
+  w.markX[m] = mx;
+  w.markY[m] = my;
+  w.markEnemy[m] = pick;
+  ++w.marksPlaced;
+  world.emit(EventType::MarkPlaced, m, pick != kInvalidIndex ? static_cast<int32_t>(e.type[pick]) : -1, mx, my,
+             static_cast<float>(w.markCount));
+  return true;
+}
+
+void weaponEnemyRemoved(World& world, uint32_t removed, uint32_t moved) {
+  const WeaponDef* def = pickedDef(world);
+  if (def == nullptr || !def->marks) return;
+  WeaponState& w = world.weapon;
+  const uint8_t maxCharges = static_cast<uint8_t>(weaponStats(world)[WeaponStat::Charges]);
+  for (uint8_t m = 0; m < w.markCount;) {
+    if (w.markEnemy[m] == removed) {  // its enemy is gone: the mark drops, the charge comes back
+      dropMark(w, m);
+      if (w.charges < maxCharges) ++w.charges;
+      continue;
+    }
+    if (w.markEnemy[m] == moved) w.markEnemy[m] = removed;
+    ++m;
+  }
+  if (w.markCount == 0) w.salvoTimer = 0.0f;
+  ProjectilePool& p = world.projectiles;
+  for (uint32_t i = 0; i < p.count; ++i) {
+    if (!(p.flags[i] & kProjectileMissile)) continue;
+    if (p.lastHit[i] == removed) p.lastHit[i] = kInvalidIndex;
+    else if (p.lastHit[i] == moved) p.lastHit[i] = removed;
+  }
 }
 
 bool unlockWeaponNode(World& world, int32_t branch, int32_t node) {
@@ -235,15 +494,28 @@ void weapons(World& world, float dt) {
   if (world.content == nullptr) return;
   WeaponState& w = world.weapon;
   w.lit = weaponMountLit(world);
-  if (!world.running()) return;
+  if (!world.running()) {
+    // M5.8: marks do not outlive their wave; their charges come back.
+    if (w.markCount > 0 || w.launchNow) clearMarks(world, static_cast<uint8_t>(weaponStats(world)[WeaponStat::Charges]));
+    return;
+  }
   w.locked = true;  // the first wave runs: the pick is fixed for the run
   const WeaponDef* def = pickedDef(world);
   if (def == nullptr) return;
   const WeaponStats stats = weaponStats(world);
   for (uint8_t i = 0; i < w.pending; ++i) resolveShot(world, *def, stats, w.pendingBearing[i]);
   w.pending = 0;
-  // Recharge: one charge at a time, light-charged (Q25).
   const uint8_t maxCharges = static_cast<uint8_t>(stats[WeaponStat::Charges]);
+  if (def->marks) {  // M5.8: marks follow their enemies; the salvo goes at 0 or on LAUNCH
+    steerMissiles(world, dt);
+    trackMarks(world, maxCharges);
+    if (w.markCount > 0) {
+      w.salvoTimer -= dt;
+      if (w.launchNow || w.salvoTimer <= 0.0f) launchSalvo(world, *def, stats);
+    }
+    w.launchNow = false;
+  }
+  // Recharge: one charge at a time, light-charged (Q25).
   if (w.charges > maxCharges) w.charges = maxCharges;
   if (w.charges < maxCharges) {
     if (w.recharge <= 0.0f) w.recharge = stats[WeaponStat::Cooldown];  // e.g. a new charge slot
@@ -269,6 +541,16 @@ void hashWeapon(const World& world, Hasher& h) {
   h.add(w.recharge);
   h.add(w.shotsFired);
   h.add(w.pending);
+  if (w.marksPlaced == 0) return;  // M5.8: only once a mark was placed
+  h.add(w.markCount);
+  for (uint8_t m = 0; m < w.markCount; ++m) {
+    h.add(w.markX[m]);
+    h.add(w.markY[m]);
+    h.add(w.markEnemy[m]);
+  }
+  h.add(w.salvoTimer);
+  h.add(w.marksPlaced);
+  h.add(w.missilesLaunched);
 }
 
 }  // namespace orbitfall
