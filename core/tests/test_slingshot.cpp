@@ -290,3 +290,28 @@ TEST_CASE("M5.2 slingshot keeps runs deterministic, and the power is part of the
   CHECK(run(0.7f) == run(0.7f));
   CHECK(run(0.7f) != run(0.2f));
 }
+
+TEST_CASE("M5.2 x M5.7: weapon cards (damage, cooldown, charges) apply to Slingshot stones") {
+  ContentDB db = tinyContent();
+  const int target = addStone(db);
+  Sim sim(sandboxConfig(db));
+  World& w = sim.world();
+  // As picked Honed Payload / Fast Reload / Extra Magazine cards would set them.
+  w.cardMods.weaponDamageMult = 2.0f;
+  w.cardMods.weaponCooldownMult = 0.5f;
+  w.cardMods.weaponChargesAdd = 1.0f;
+  sim.push(cmd::selectWeapon(0, db.weapon_index("stone")));
+  sim.step();
+  const WeaponStats s = weaponStats(w);
+  CHECK(s[WeaponStat::Damage] == doctest::Approx(10.0f));
+  CHECK(s[WeaponStat::Cooldown] == doctest::Approx(1.5f));
+  CHECK(s[WeaponStat::Charges] == doctest::Approx(2.0f));
+  const uint32_t t = putAt(w, target, 0.0f, 150.0f);
+  sim.push(cmd::fireWeapon(sim.tick(), 0.0f, 1.0f));
+  sim.push(cmd::fireWeapon(sim.tick(), 0.0f, 1.0f));  // the extra charge fires too
+  sim.step();
+  CHECK(count(w, EventType::WeaponFired) == 2);
+  CHECK(weaponShots(w) == 2);
+  stepN(sim, 30);
+  CHECK(w.enemies.hp[t] == doctest::Approx(kHuge - 20.0f));  // two stones, 10 each
+}
