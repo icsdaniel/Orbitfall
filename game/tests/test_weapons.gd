@@ -168,7 +168,9 @@ func test_weapon_flag_skips_the_loadout_and_fire_x_and_skills_k_work() -> void:
 	assert_bool(game.hud.skill_tree.visible).is_true()
 
 
-func test_a_free_weapon_arms_on_fire_and_shoots_at_the_tapped_bearing() -> void:
+## M5.9: the Orbital Gun was the M5.1 free-aim stub; it no longer arms on FIRE:
+## FIRE fires along its barrel from the satellite (taps in its arc aim it).
+func test_fire_shoots_the_orbital_gun_along_its_barrel() -> void:
 	var game: Game = _make_game(false, "orbital_gun")
 	var sim: SimServer = game.sim as SimServer
 	sim.start_wave()
@@ -176,9 +178,6 @@ func test_a_free_weapon_arms_on_fire_and_shoots_at_the_tapped_bearing() -> void:
 	game.hud.refresh()
 	sim.drain_events()
 	game.hud.weapon_hud.fire_button.pressed.emit()
-	assert_bool(game.hud.weapon_hud.armed).is_true()
-	var target: Vector2 = Vector2.from_angle(2.0) * 300.0
-	game._on_tapped(game.world_to_screen(target))
 	assert_bool(game.hud.weapon_hud.armed).is_false()
 	sim.step_ticks(1)
 	var shot: Dictionary = {}
@@ -186,8 +185,10 @@ func test_a_free_weapon_arms_on_fire_and_shoots_at_the_tapped_bearing() -> void:
 		if str(e["type"]) == "WeaponFired":
 			shot = e
 	assert_bool(shot.is_empty()).is_false()
+	var w: Dictionary = sim.get_weapon()
+	var sat: Vector2 = Vector2(float(w["sat_x"]), float(w["sat_y"]))
 	var end: Vector2 = Vector2(float(shot["x"]), float(shot["y"]))
-	assert_float(absf(angle_difference(end.angle(), 2.0))).is_less(0.01)
+	assert_float(absf(angle_difference((end - sat).angle(), float(w["barrel_angle"])))).is_less(0.02)
 
 
 func test_text_helpers() -> void:
