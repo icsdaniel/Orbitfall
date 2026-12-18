@@ -100,7 +100,8 @@ constexpr Named<ActiveKind> kActiveKinds[] = {{"boost", ActiveKind::Boost}, {"pu
 constexpr Named<WeaponAim> kWeaponAims[] = {{"mount", WeaponAim::Mount}, {"free", WeaponAim::Free}};
 constexpr Named<WeaponStat> kWeaponStats[] = {
     {"damage", WeaponStat::Damage}, {"cooldown", WeaponStat::Cooldown}, {"charges", WeaponStat::Charges},
-    {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash}};
+    {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash},     {"pierce", WeaponStat::Pierce},  // M5.2
+    {"shots", WeaponStat::Shots},   {"speed", WeaponStat::Speed}};
 // M5.6: stats a level-up card may modify.
 constexpr Named<CardStat> kCardStats[] = {
     {"damage", CardStat::Damage},       {"fireRate", CardStat::FireRate},
@@ -1169,7 +1170,24 @@ struct Loader {
       if (st.integer("charges", charges, Range{1.0, false, 20.0})) w.base[WeaponStat::Charges] = static_cast<float>(charges);
       st.num("range", w.base[WeaponStat::Range], kPositive);
       if (st.has("splash")) st.num("splash", w.base[WeaponStat::Splash], kNonNeg);
+      // M5.2 projectile weapons: speed > 0 launches projectiles.
+      int whole = 0;
+      if (st.has("pierce") && st.integer("pierce", whole, Range{0.0, false, 50.0}))
+        w.base[WeaponStat::Pierce] = static_cast<float>(whole);
+      w.base[WeaponStat::Shots] = 1.0f;
+      if (st.has("shots") && st.integer("shots", whole, Range{1.0, false, 9.0}))
+        w.base[WeaponStat::Shots] = static_cast<float>(whole);
+      if (st.has("speed")) st.num("speed", w.base[WeaponStat::Speed], kPositive);
     }
+    if (o.has("power")) {  // M5.2 { "minRange", "minSpeed" } fractions at power 0
+      const Obj po = o.object("power");
+      if (po.valid()) {
+        w.hasPower = true;
+        po.num("minRange", w.minRange, Range{0.05, false, 1.0});
+        po.num("minSpeed", w.minSpeed, Range{0.05, false, 1.0});
+      }
+    }
+    if (o.has("spreadDeg")) o.angle("spreadDeg", w.spread, Range{0.0, false, 30.0});  // M5.2
     if (const Value* branches = o.array("branches")) {
       if (branches->array.size() != static_cast<size_t>(kWeaponBranches))
         o.field_error("branches", "a weapon has exactly " + std::to_string(kWeaponBranches) + " branches, got " +
@@ -1202,8 +1220,11 @@ struct Loader {
                 if (!mo.named("stat", kWeaponStats, mod.stat) || !mo.named("op", kModOps, mod.op)) continue;
                 double value = 0.0;
                 if (!mo.num("value", value, mod.op == ModOp::Mul ? kPositive : kAny)) continue;
-                if (mod.stat == WeaponStat::Charges && (mod.op != ModOp::Add || value != std::floor(value))) {
-                  mo.field_error("value", "'charges' takes whole-number 'add' modifiers only");
+                const bool whole = mod.stat == WeaponStat::Charges || mod.stat == WeaponStat::Pierce ||
+                                   mod.stat == WeaponStat::Shots;  // M5.2
+                if (whole && (mod.op != ModOp::Add || value != std::floor(value))) {
+                  mo.field_error("value", std::string("'") + weapon_stat_name(mod.stat) +
+                                              "' takes whole-number 'add' modifiers only");
                   continue;
                 }
                 mod.value = static_cast<float>(value);

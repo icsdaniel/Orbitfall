@@ -95,7 +95,52 @@ void resolveShot(World& world, const WeaponDef& def, const WeaponStats& stats, f
   world.emit(EventType::WeaponFired, world.weapon.def, hitType, endX, endY, dealt);
 }
 
+// M5.2: a projectile weapon's volley: `shots` stones from the mount, fanned
+// def.spread apart around `bearing`, into the shared projectile pool.
+void launchVolley(World& world, const WeaponDef& def, const WeaponStats& stats, float bearing, float power) {
+  ProjectilePool& p = world.projectiles;
+  const float r0 = world.planet != nullptr ? world.planet->radius : 0.0f;
+  const WeaponLaunch launch = weaponLaunch(def, stats, power);
+  const int shots = static_cast<int>(stats[WeaponStat::Shots]);
+  const float ox = std::cos(bearing) * r0, oy = std::sin(bearing) * r0;
+  const uint16_t pierce = static_cast<uint16_t>(stats[WeaponStat::Pierce]);
+  for (int j = 0; j < shots; ++j) {
+    const uint32_t k = p.add();
+    if (k == kInvalidIndex) break;  // pool full: the rest of the volley is lost
+    const float a = bearing + (static_cast<float>(j) - 0.5f * static_cast<float>(shots - 1)) * def.spread;
+    p.posX[k] = ox;
+    p.posY[k] = oy;
+    p.velX[k] = std::cos(a) * launch.speed;
+    p.velY[k] = std::sin(a) * launch.speed;
+    p.damage[k] = stats[WeaponStat::Damage];
+    p.life[k] = launch.range / launch.speed;
+    p.range[k] = launch.range;
+    p.splash[k] = stats[WeaponStat::Splash];
+    p.slow[k] = 0.0f;
+    p.shieldMult[k] = 1.0f;
+    p.lastHit[k] = kInvalidIndex;
+    p.pierce[k] = pierce;
+    p.origin[k] = bearing;
+    p.type[k] = static_cast<uint16_t>(world.weapon.def);
+    p.site[k] = 0;
+    p.flags[k] = kProjectileWeapon;
+  }
+  world.emit(EventType::WeaponFired, world.weapon.def, -1, ox + std::cos(bearing) * launch.range,
+             oy + std::sin(bearing) * launch.range, 0.0f);
+}
+
 }  // namespace
+
+WeaponLaunch weaponLaunch(const WeaponDef& def, const WeaponStats& stats, float power) {
+  WeaponLaunch out;
+  out.range = stats[WeaponStat::Range];
+  out.speed = stats[WeaponStat::Speed];
+  if (!def.hasPower) return out;
+  const float t = power > 0.0f ? (power < 1.0f ? power : 1.0f) : 0.0f;  // NaN -> 0
+  out.range *= def.minRange + (1.0f - def.minRange) * t;
+  out.speed *= def.minSpeed + (1.0f - def.minSpeed) * t;
+  return out;
+}
 
 WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCooldown) {
   WeaponStats add, mul;
@@ -118,6 +163,11 @@ WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCoo
   if (out[WeaponStat::Charges] < 1.0f) out[WeaponStat::Charges] = 1.0f;
   if (out[WeaponStat::Charges] > 255.0f) out[WeaponStat::Charges] = 255.0f;
   if (out[WeaponStat::Cooldown] < minCooldown) out[WeaponStat::Cooldown] = minCooldown;
+  out[WeaponStat::Pierce] = std::floor(out[WeaponStat::Pierce] + 0.5f);  // M5.2
+  if (out[WeaponStat::Pierce] > 1000.0f) out[WeaponStat::Pierce] = 1000.0f;
+  out[WeaponStat::Shots] = std::floor(out[WeaponStat::Shots] + 0.5f);
+  if (out[WeaponStat::Shots] < 1.0f) out[WeaponStat::Shots] = 1.0f;
+  if (out[WeaponStat::Shots] > static_cast<float>(kMaxWeaponVolley)) out[WeaponStat::Shots] = static_cast<float>(kMaxWeaponVolley);
   return out;
 }
 
@@ -163,7 +213,7 @@ bool selectWeapon(World& world, int32_t weapon) {
   return true;
 }
 
-bool fireWeapon(World& world, float bearing) {
+bool fireWeapon(World& world, float bearing, float power) {
   if (world.content == nullptr) return false;
   const CommandType type = CommandType::FireWeapon;
   const WeaponDef* def = pickedDef(world);
@@ -184,6 +234,7 @@ bool fireWeapon(World& world, float bearing) {
   const bool free = def->aim == WeaponAim::Free && bearing - bearing == 0.0f;  // finite
   --w.charges;
   if (w.recharge <= 0.0f) w.recharge = stats[WeaponStat::Cooldown];
+  w.pendingPower[w.pending] = !def->hasPower ? 1.0f : power > 0.0f ? (power < 1.0f ? power : 1.0f) : 0.0f;
   w.pendingBearing[w.pending++] = free ? wrapTau(bearing) : weaponMountAngle(world);
   ++w.shotsFired;
   return true;
@@ -240,7 +291,11 @@ void weapons(World& world, float dt) {
   const WeaponDef* def = pickedDef(world);
   if (def == nullptr) return;
   const WeaponStats stats = weaponStats(world);
-  for (uint8_t i = 0; i < w.pending; ++i) resolveShot(world, *def, stats, w.pendingBearing[i]);
+  const bool launches = stats[WeaponStat::Speed] > 0.0f;  // M5.2: real projectiles
+  for (uint8_t i = 0; i < w.pending; ++i) {
+    if (launches) launchVolley(world, *def, stats, w.pendingBearing[i], w.pendingPower[i]);
+    else resolveShot(world, *def, stats, w.pendingBearing[i]);
+  }
   w.pending = 0;
   // Recharge: one charge at a time, light-charged (Q25).
   const uint8_t maxCharges = static_cast<uint8_t>(stats[WeaponStat::Charges]);
@@ -257,6 +312,75 @@ void weapons(World& world, float dt) {
   }
 }
 
+void weaponProjectiles(World& world, float dt) {
+  if (!world.running() || world.content == nullptr) return;
+  const WeaponDef* def = pickedDef(world);
+  if (def == nullptr) return;
+  const ContentDB& db = *world.content;
+  ProjectilePool& p = world.projectiles;
+  EnemyPool& e = world.enemies;
+  const float pad = world.maxEnemyRadius;
+  for (uint32_t i = 0; i < p.count;) {
+    if (!(p.flags[i] & kProjectileWeapon)) {
+      ++i;
+      continue;
+    }
+    const float bx = p.posX[i], by = p.posY[i];
+    const float ax = bx - p.velX[i] * dt, ay = by - p.velY[i] * dt;
+    float fromT = 0.0f;
+    bool spent = false;
+    auto strike = [&](uint32_t k) {
+      const float d = p.damage[i] * typeMultiplier(db, db.enemies[e.type[k]], def->damageType);
+      ++world.weapon.hits;
+      damageEnemy(world, k, d, def->damageType);
+    };
+    // Pierce as in M2.6: hits along the path in order; the pierced enemy is
+    // skipped by the next searches (this tick and the next).
+    for (;;) {
+      uint32_t hit = kInvalidIndex;
+      float hitT = 2.0f;
+      const uint32_t skip = p.lastHit[i];
+      world.grid.query((ax < bx ? ax : bx) - pad, (ay < by ? ay : by) - pad, (ax > bx ? ax : bx) + pad,
+                       (ay > by ? ay : by) + pad, [&](uint32_t k) {
+                         if ((e.flags[k] & kEnemyDead) || k == skip) return;
+                         const float t = segmentCircle(ax, ay, bx, by, e.posX[k], e.posY[k], db.enemies[e.type[k]].size);
+                         if (t < 0.0f || t < fromT) return;
+                         if (t < hitT || (t == hitT && k < hit)) {
+                           hitT = t;
+                           hit = k;
+                         }
+                       });
+      if (hit == kInvalidIndex) break;
+      const float splash = p.splash[i];
+      if (splash > 0.0f) {
+        const float hx = ax + (bx - ax) * hitT, hy = ay + (by - ay) * hitT;
+        const float reach = splash + pad;
+        world.grid.query(hx - reach, hy - reach, hx + reach, hy + reach, [&](uint32_t k) {
+          if (e.flags[k] & kEnemyDead) return;
+          const float dx = e.posX[k] - hx, dy = e.posY[k] - hy;
+          const float rr = splash + db.enemies[e.type[k]].size;
+          if (dx * dx + dy * dy <= rr * rr) strike(k);
+        });
+        spent = true;
+        break;
+      }
+      strike(hit);
+      if (p.pierce[i] == 0) {
+        spent = true;
+        break;
+      }
+      --p.pierce[i];
+      p.lastHit[i] = hit;
+      fromT = hitT;
+    }
+    if (spent || p.life[i] <= 0.0f) {
+      p.remove(i);
+    } else {
+      ++i;
+    }
+  }
+}
+
 void hashWeapon(const World& world, Hasher& h) {
   const WeaponState& w = world.weapon;
   if (w.def < 0 && w.pointsGranted == 0) return;
@@ -269,6 +393,7 @@ void hashWeapon(const World& world, Hasher& h) {
   h.add(w.recharge);
   h.add(w.shotsFired);
   h.add(w.pending);
+  h.add(w.hits);  // M5.2
 }
 
 }  // namespace orbitfall

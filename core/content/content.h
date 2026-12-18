@@ -624,7 +624,10 @@ inline constexpr int kWeaponNodes = 4;
 // Mount: fires along the weapon mount's normal, so rotation aims it (Q9,
 // the Slingshot). Free: fires at any bearing the command names.
 enum class WeaponAim : uint8_t { Mount, Free };
-enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Count };
+// M5.2: pierce (extra enemies a projectile passes through), shots (projectiles
+// per FireWeapon, fanned spreadDeg apart) and speed (> 0: the weapon launches
+// real projectiles into the projectile pool instead of the instant M5.1 shot).
+enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Pierce, Shots, Speed, Count };
 inline constexpr int kWeaponStatCount = static_cast<int>(WeaponStat::Count);
 const char* weapon_stat_name(WeaponStat stat);  // JSON name ("cooldown")
 
@@ -662,6 +665,14 @@ struct WeaponDef {
   WeaponStats base;  // charges is a whole number >= 1
   std::vector<WeaponBranchDef> branches;  // kWeaponBranches
   VisualDef visual;
+  // M5.2 pull-to-power (the Slingshot): FireWeapon carries a power in [0, 1]
+  // (how far the player pulled); range and speed scale linearly from
+  // minRange / minSpeed (fractions of the stat) at power 0 to the full stat
+  // at power 1. Without the block every shot is full power.
+  bool hasPower = false;
+  float minRange = 1.0f;
+  float minSpeed = 1.0f;
+  float spread = 0.0f;  // rad between neighbouring shots of one volley (shots > 1)
 };
 
 // rules.json "weapons" (optional).

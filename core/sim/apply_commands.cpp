@@ -90,7 +90,7 @@ void apply(World& world, const Command& c) {
       selectWeapon(world, c.id);
       break;
     case CommandType::FireWeapon:
-      if (!runOver(world, c)) fireWeapon(world, isFinite(c.value) ? c.value : 0.0f);
+      if (!runOver(world, c)) fireWeapon(world, isFinite(c.value) ? c.value : 0.0f, isFinite(c.value2) ? c.value2 : 0.0f);
       break;
     case CommandType::UnlockWeaponNode:
       if (!runOver(world, c)) unlockWeaponNode(world, c.slot, c.id);

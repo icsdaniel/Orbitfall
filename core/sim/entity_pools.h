@@ -45,6 +45,9 @@ ORBITFALL_DECLARE_POOL(EnemyPool, ORBITFALL_ENEMY_FIELDS)
   F(uint16_t, site)  /* M2.11: firing site (focus feeders) */   \
   F(uint16_t, flags) /* per-entity state bits */
 ORBITFALL_DECLARE_POOL(ProjectilePool, ORBITFALL_PROJECTILE_FIELDS)
+// M5.2: projectile flag bits. kProjectileWeapon marks a player weapon's shot:
+// `type` is then a weapon definition index (not a building), `site` is unused.
+inline constexpr uint16_t kProjectileWeapon = 1u << 0;
 
 // M2.10: falling objects (meteors, bombs), in world space. They fall straight
 // down a fixed world bearing, so `dist` (from the planet centre) and `bearing`

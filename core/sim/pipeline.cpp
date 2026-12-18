@@ -41,6 +41,7 @@ Pipeline defaultPipeline() {
   p.add("enemyPlanets", enemyPlanetGimmicks);  // M4.5: calm timers and Garden regrow
   p.add("projectileMovement", projectileMovement);
   p.add("collisions", collisions);
+  p.add("weaponProjectiles", weaponProjectiles);  // M5.2: Slingshot stones hit and pierce
   // M2.10: falling objects move and are telegraphed, shields recharge and
   // absorb, whatever is left hits the planet (HP only).
   p.add("fallingObjects", fallingObjects);
