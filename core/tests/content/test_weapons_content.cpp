@@ -134,16 +134,75 @@ TEST_CASE("M5.1 loader: malformed weapon files are rejected") {
   CHECK(rejectedWith(files, f, "{\"stat\": \"charges\", \"op\": \"add\", \"value\": 1}",
                      "{\"stat\": \"charges\", \"op\": \"mul\", \"value\": 2}", "whole-number"));
   CHECK(rejectedWith(files, f, "{\"stat\": \"damage\", \"op\": \"add\", \"value\": 2}",
-                     "{\"stat\": \"speed\", \"op\": \"add\", \"value\": 2}", "'stat'"));
+                     "{\"stat\": \"warp\", \"op\": \"add\", \"value\": 2}", "'stat'"));
+  // M5.2: pierce and shots take whole-number adds; power fractions stay in (0, 1].
+  CHECK(rejectedWith(files, f, "{\"stat\": \"pierce\", \"op\": \"add\", \"value\": 1}",
+                     "{\"stat\": \"pierce\", \"op\": \"add\", \"value\": 1.5}", "whole-number"));
+  CHECK(rejectedWith(files, f, "{\"stat\": \"shots\", \"op\": \"add\", \"value\": 1}",
+                     "{\"stat\": \"shots\", \"op\": \"mul\", \"value\": 2}", "whole-number"));
+  CHECK(rejectedWith(files, f, "\"minRange\": 0.35", "\"minRange\": 0", "'minRange'"));
+  CHECK(rejectedWith(files, f, "\"spreadDeg\": 7", "\"spreadDeg\": 90", "'spreadDeg'"));
   // A branch with three nodes, and a tree with two branches.
   CHECK(rejectedWith(files, f,
                      ",\n      {\"id\": \"meteor_sling\", \"name\": \"Meteor Sling\", \"cost\": 2, \"mods\": "
                      "[{\"stat\": \"damage\", \"op\": \"mul\", \"value\": 1.5}]}",
                      "", "exactly 4 nodes"));
   const std::string text = files.at(f);
-  const size_t reach = text.find(",\n    { \"id\": \"reach\"");
+  const size_t reach = text.find(",\n    { \"id\": \"volley\"");
   REQUIRE(reach != std::string::npos);
   const size_t end = text.find("\n  ],", reach);
   REQUIRE(end != std::string::npos);
   CHECK(rejectedWith(files, f, text.substr(reach, end - reach), "", "exactly 3 branches"));
+}
+
+TEST_CASE("M5.2 slingshot content: a pull-powered, piercing projectile weapon with a real tree") {
+  ContentDB db;
+  std::vector<std::string> errors;
+  REQUIRE(load_content(ORBITFALL_CONTENT_DIR, db, errors));
+  const WeaponDef& w = db.weapons[static_cast<size_t>(db.weapon_index("slingshot"))];
+  CHECK(w.aim == WeaponAim::Mount);  // Q9: rotation aims it
+  CHECK(w.base[WeaponStat::Speed] > 0.0f);  // real projectiles
+  CHECK(w.base[WeaponStat::Pierce] >= 1.0f);
+  CHECK(w.base[WeaponStat::Shots] == 1.0f);
+  CHECK(w.hasPower);
+  CHECK(w.minRange < 1.0f);
+  CHECK(w.minSpeed < 1.0f);
+  CHECK(w.spread > 0.0f);
+  // The tree reaches pierce, power (damage), multi-shot and the cooldown.
+  bool seen[kWeaponStatCount] = {};
+  for (const WeaponBranchDef& b : w.branches)
+    for (const WeaponNodeDef& n : b.nodes)
+      for (const WeaponModifier& m : n.mods) seen[static_cast<int>(m.stat)] = true;
+  for (const WeaponStat s : {WeaponStat::Pierce, WeaponStat::Damage, WeaponStat::Shots, WeaponStat::Cooldown}) {
+    CAPTURE(weapon_stat_name(s));
+    CHECK(seen[static_cast<int>(s)]);
+  }
+  // Fully unlocked, it stays within the volley cap.
+  uint8_t all[kWeaponBranches] = {kWeaponNodes, kWeaponNodes, kWeaponNodes};
+  const WeaponStats top = weaponStats(w, all, db.rules.weapons.minCooldown);
+  CHECK(top[WeaponStat::Shots] <= static_cast<float>(kMaxWeaponVolley));
+  CHECK(top[WeaponStat::Pierce] > w.base[WeaponStat::Pierce]);
+  // The other two weapons keep the instant M5.1 path until M5.8 / M5.9.
+  CHECK(db.weapons[static_cast<size_t>(db.weapon_index("target_missiles"))].base[WeaponStat::Speed] == 0.0f);
+  CHECK(db.weapons[static_cast<size_t>(db.weapon_index("orbital_gun"))].base[WeaponStat::Speed] == 0.0f);
+}
+
+TEST_CASE("M5.2 slingshot content: a full pull on the M1 waves launches a stone that hits") {
+  ContentDB db;
+  std::vector<std::string> errors;
+  REQUIRE(load_content(ORBITFALL_CONTENT_DIR, db, errors));
+  Sim sim;
+  initWorld(sim.world(), db, 0, 5);
+  World& w = sim.world();
+  sim.push(cmd::selectWeapon(0, db.weapon_index("slingshot")));
+  sim.push(cmd::startWave(0));
+  // Fire whenever a charge is ready while the planet spins: the mount sweeps the sky.
+  sim.push(cmd::rotateInput(0, 1.0f));
+  for (int k = 0; k < 30 * 60; ++k) {
+    if (w.running() && w.weapon.charges > 0) sim.push(cmd::fireWeapon(sim.tick(), 0.0f, 1.0f));
+    sim.step();
+    w.events.clear();
+  }
+  CHECK(w.weapon.shotsFired >= 3);
+  CHECK(w.weapon.hits >= 1);
 }

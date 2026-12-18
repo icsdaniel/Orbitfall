@@ -1,0 +1,8 @@
+{
+  "id": "chill_coils",
+  "name": "Chill Coils",
+  "text": "Coolers cool 15% more.",
+  "weight": 5,
+  "maxStacks": 3,
+  "effects": [{ "stat": "cooling", "mul": 1.15}]
+}

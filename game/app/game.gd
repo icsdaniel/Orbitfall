@@ -21,7 +21,11 @@ extends Node2D
 ## M5.1: a loadout panel (the weapon) follows the planet picker; --weapon=ID picks
 ## the weapon without it (web: ?weapon=ID), --loadout shows it even when the picker
 ## is skipped, --skills opens the skill tree, --skill-points=N grants N (debug),
-## --fire presses FIRE once just before a --screenshot.
+## --fire presses FIRE once just before a --screenshot; --pull=P (M5.2) holds a
+## slingshot pull preview of power P.
+## M5.4: the loadout's second section is the planet ability; --ability=ID picks it
+## without the loadout (web: ?ability=ID), --ability-fire fires it a few frames
+## before a --screenshot; --loadout-ability opens the loadout on its ability section.
 ## M5.8: --ff-marks (after a fast-forward) launches a salvo at the nearest enemy in
 ## reach, then marks two more and puts the Tab focus on the next (screenshots).
 
@@ -92,6 +96,7 @@ var _ff_siege: bool = false
 var _ff_cards: bool = false
 ## M5.6 screenshots on the mock: --demo-cards opens an offer with an evolution.
 var _demo_cards: bool = false
+var _demo_cards_long: bool = false  ## M5.7: --demo-cards=long offers the longest card texts
 var _ff_endless: bool = false
 var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
 var _ff_marks: bool = false  # M5.8
@@ -118,7 +123,13 @@ var loadout: LoadoutPanel
 var weapon_view: WeaponView
 var marks: MarkController  # M5.8
 var _loadout_arg: bool = false
+var _pull_arg: float = -1.0  # M5.2 --pull=P: hold a pull preview (screenshots)
 var _weapon_preset: bool = false  # --weapon / ?weapon: no loadout unless --loadout
+## M5.4 planet ability: the id sent with every new run ("" = none yet).
+var ability_id: String = ""
+var ability_view: AbilityView
+var _ability_fire_arg: bool = false
+var _loadout_ability_arg: bool = false
 var _skills_arg: bool = false
 var _fire_arg: bool = false
 var _skill_points_arg: int = 0
@@ -139,7 +150,10 @@ func _ready() -> void:
 	if weapon_id == "" and OS.has_feature("web"):  # M5.1: ?weapon=ID
 		var query: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('weapon') || ''")
 		weapon_id = str(query) if query != null else ""
-	_weapon_preset = weapon_id != ""
+	if ability_id == "" and OS.has_feature("web"):  # M5.4: ?ability=ID
+		var query_ability: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('ability') || ''")
+		ability_id = str(query_ability) if query_ability != null else ""
+	_weapon_preset = weapon_id != "" or ability_id != ""  # either flag skips the loadout
 	_start_run(run_seed)
 	var start_band: String = _start_band if _start_band != "" else config.text("bands", "startBand", "surface")
 	var start_bands: Dictionary[String, int] = {
@@ -154,7 +168,7 @@ func _ready() -> void:
 	if _demo:
 		_setup_demo()
 	if _demo_cards and sim.has_method(&"debug_set_card_offer"):  # M5.6
-		sim.debug_set_card_offer([0, 3, 1], 5, 1)
+		sim.debug_set_card_offer([4, 6, 5] if _demo_cards_long else [0, 3, 1], 5, 1)
 	if _demo_placement and _play == "":
 		_setup_placement_demo()
 	if _play != "":
@@ -199,8 +213,12 @@ func _process(delta: float) -> void:
 	if _codex_arg and _frame == 2 and not hud.codex.visible:
 		hud.toggle_codex()
 	weapon_view.view_zoom = zoom  # M5.1
+	_update_pull_preview()  # M5.2
 	if _fire_arg and _frame == SCREENSHOT_FRAME - 3:
 		_on_weapon_fire_requested()
+	ability_view.view_zoom = zoom  # M5.4
+	if _ability_fire_arg and _frame == SCREENSHOT_FRAME - 12:
+		hud.ability_button.activate()
 	if _skills_arg and _frame == 3 and not hud.skill_tree.visible:
 		hud.skill_tree.open()
 	if _screenshot_path != "" and _frame == SCREENSHOT_FRAME:
@@ -267,12 +285,32 @@ func _open_loadout(force: bool = false) -> void:
 	loadout.clear()
 	var light_mult: float = float(sim.get_weapon().get("light_mult", 2.0))
 	loadout.add_section("weapon", "Weapon", LoadoutPanel.weapon_options(defs, light_mult), weapon_id)
+	if sim.has_method(&"get_ability_defs"):  # M5.4: the planet ability, one per run
+		var abilities: Array[Dictionary] = sim.get_ability_defs()
+		if not abilities.is_empty():
+			loadout.add_section("ability", "Planet ability", AbilityButton.options(abilities, light_mult), ability_id)
 	loadout.open()
+	if _loadout_ability_arg:
+		loadout.show_section(1)
 
 
 func _on_loadout_confirmed(choices: Dictionary) -> void:
 	weapon_id = str(choices.get("weapon", weapon_id))
+	ability_id = str(choices.get("ability", ability_id))
 	_select_weapon()
+	_select_ability()
+
+
+## M5.4: sends SelectAbility for ability_id (accepted before the first wave
+## only; the pick then lasts the run).
+func _select_ability() -> void:
+	if ability_id == "" or not sim.has_method(&"get_ability_defs"):
+		return
+	for def: Dictionary in sim.get_ability_defs():
+		if str(def.get("id", "")) == ability_id:
+			sim.select_ability(int(def.get("index", -1)))
+			return
+	push_warning("unknown ability '%s'" % ability_id)
 
 
 ## Sends SelectWeapon for weapon_id (a run setup command: accepted before the
@@ -297,6 +335,31 @@ func _on_weapon_fire_requested() -> void:
 		hud.weapon_hud.fire_at(world.angle())
 	else:
 		hud.weapon_hud.fire_at(0.0)
+
+
+## M5.2: a drag that starts on the planet's core pulls the weapon while a
+## pull-powered weapon is picked, a wave runs and no modal panel is open;
+## otherwise it spins the planet as always (M1.12).
+func _pull_enabled() -> bool:
+	var wh: WeaponHud = hud.weapon_hud
+	return wh.visible and wh.has_power() and int(sim.get_phase()) == 1 and not UiKit.modal_open(get_tree())
+
+
+## M5.2: the trajectory preview follows the finger's pull, X held, or --pull=P.
+func _update_pull_preview() -> void:
+	if input_router.pulling:
+		weapon_view.pull_power = input_router.pull_power
+		weapon_view.pull_world = camera.screen_to_world(input_router.pull_point)
+	elif hud.weapon_hud.key_charging:
+		weapon_view.pull_power = hud.weapon_hud.key_power
+		weapon_view.pull_world = Vector2.INF
+	elif _pull_arg >= 0.0 and hud.weapon_hud.has_power():  # screenshots: a finger held below the core
+		var radius: float = float(sim.get_planet_radius())
+		var down: Vector2 = -Vector2.from_angle(float(sim.get_weapon().get("mount_angle", 0.0)))
+		weapon_view.pull_power = _pull_arg
+		weapon_view.pull_world = down * radius * (0.2 + 0.8 * _pull_arg)
+	else:
+		weapon_view.pull_power = -1.0
 
 
 ## M2.8: the picker sits over a fresh run on the last planet; picking another
@@ -378,6 +441,10 @@ func _build_scene() -> void:
 	weapon_view.name = "WeaponView"
 	weapon_view.sim = sim
 	add_child(weapon_view)
+	ability_view = AbilityView.new()  # M5.4: the running ability's ring / pulse / field
+	ability_view.name = "AbilityView"
+	ability_view.sim = sim
+	add_child(ability_view)
 
 	weak_assist = WeakPointAssist.new()
 	weak_assist.name = "WeakPointAssist"
@@ -423,6 +490,7 @@ func _build_scene() -> void:
 	picker_layer.add_child(loadout)
 	loadout.confirmed.connect(_on_loadout_confirmed)
 	hud.weapon_hud.fire_requested.connect(_on_weapon_fire_requested)
+	input_router.pull_enabled = _pull_enabled  # M5.2: drag from the core pulls the Slingshot
 	input_router.ui_blocker = func(pos: Vector2) -> bool:
 		return planet_picker.visible or loadout.visible or hud.is_point_over_ui(pos)
 
@@ -467,6 +535,7 @@ func _start_run(new_seed: int) -> void:
 		sim.new_run(run_seed, wave_set)  # M2.10: wave_set 0 unless --waves=
 	_phase = -1
 	_select_weapon()  # M5.1: the picked weapon goes with every new run
+	_select_ability()  # M5.4: and the planet ability
 	# M2.8: the views fit the planet, whose size may have changed.
 	planet_view.sync()
 	bands.snap_to(bands.band)
@@ -538,6 +607,8 @@ func _handle_events() -> void:
 		var type: String = str(event.get("type", ""))
 		if type == "CommandRejected":
 			var weapon_text: String = WeaponHud.reject_text(str(event.get("command", "")), str(event.get("reason", "")))  # M5.1
+			if weapon_text == "":  # M5.4
+				weapon_text = AbilityButton.reject_text(str(event.get("command", "")), str(event.get("reason", "")))
 			hud.toast(weapon_text if weapon_text != "" else _reject_text(int(event.get("b", 0)), str(event.get("reason", ""))))
 		elif type == "WeaponFired":  # M5.1
 			weapon_view.add_tracer(event)
@@ -996,8 +1067,17 @@ func _parse_args() -> void:
 			_waves_arg = arg.get_slice("=", 1)
 		elif arg.begins_with("--weapon="):  # M5.1: pick the weapon, skip the loadout
 			weapon_id = arg.get_slice("=", 1)
+		elif arg.begins_with("--ability="):  # M5.4: pick the planet ability, skip the loadout
+			ability_id = arg.get_slice("=", 1)
+		elif arg == "--loadout-ability":  # M5.4 screenshots: the loadout on its ability section
+			_loadout_arg = true
+			_loadout_ability_arg = true
+		elif arg == "--ability-fire":  # M5.4 screenshots: fire the ability before the shot
+			_ability_fire_arg = true
 		elif arg == "--loadout":  # M5.1: show the loadout even without the picker
 			_loadout_arg = true
+		elif arg.begins_with("--pull="):  # M5.2 screenshots: show a pull of power P
+			_pull_arg = clampf(arg.get_slice("=", 1).to_float(), 0.0, 1.0)
 		elif arg == "--fire":  # M5.1 screenshots: one FIRE press a few frames before the shot
 			_fire_arg = true
 		elif arg == "--skills":  # M5.1: open the skill tree (screenshots)
@@ -1028,8 +1108,9 @@ func _parse_args() -> void:
 			_ff_end = true
 		elif arg == "--ff-cards":  # M5.6
 			_ff_cards = true
-		elif arg == "--demo-cards":  # M5.6 (mock)
+		elif arg == "--demo-cards" or arg == "--demo-cards=long":  # M5.6 (mock); M5.7 =long
 			_demo_cards = true
+			_demo_cards_long = arg == "--demo-cards=long"
 		elif arg == "--ff-siege":  # M4.4
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4

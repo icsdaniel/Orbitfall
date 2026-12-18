@@ -9,6 +9,11 @@ extends Node2D
 ## waiting mark (bracket corners, a ring that empties as the salvo countdown
 ## runs), a dashed reticle on the keyboard focus (Tab), and a blast ring per
 ## missile detonation. All canvas draw calls, no node per mark.
+## M5.2: projectile weapons (stats.speed > 0) get no tracer (their stones are
+## drawn with the projectiles); while the player pulls (pull_power >= 0) a
+## trajectory preview runs from the mount along its aim out to the range that
+## power gives (one line per volley shot, fanned by `spread`), with the band
+## from the mount to the finger (pull_world, when a finger pulls).
 
 const TRACER_SECONDS: float = 0.35
 const DARK: Color = Color(0.62, 0.68, 0.80)
@@ -22,13 +27,14 @@ var marks: MarkController  # M5.8: keyboard focus
 var _marks: Array[Dictionary] = []  # get_weapon_marks()
 var _blasts: Array[Dictionary] = []  # {at: Vector2, r: float, t: float}
 const MARK: Color = Color(1.0, 0.42, 0.30)
+## M5.2 pull preview: power in [0, 1], < 0 = none; the finger in world space
+## (Vector2.INF for the keyboard draw).
+var pull_power: float = -1.0
+var pull_world: Vector2 = Vector2.INF
 
 
 func _process(delta: float) -> void:
-	if sim != null and sim.has_method(&"get_weapon"):
-		_weapon = sim.get_weapon()
-		_radius = float(sim.get_planet_radius())
-		_marks = sim.get_weapon_marks() if sim.has_method(&"get_weapon_marks") else []
+	refresh()
 	for b: Dictionary in _blasts:
 		b["t"] = float(b["t"]) - delta
 	_blasts = _blasts.filter(func(b: Dictionary) -> bool: return float(b["t"]) > 0.0)
@@ -38,8 +44,18 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## Pulls SimServer.get_weapon() (every frame; public for tests).
+func refresh() -> void:
+	if sim != null and sim.has_method(&"get_weapon"):
+		_weapon = sim.get_weapon()
+		_radius = float(sim.get_planet_radius())
+		_marks = sim.get_weapon_marks() if sim.has_method(&"get_weapon_marks") else []  # M5.8
+
+
 ## Called by the game for each WeaponFired event (x/y = the end of the shot).
 func add_tracer(event: Dictionary) -> void:
+	if float((_weapon.get("stats", {}) as Dictionary).get("speed", 0.0)) > 0.0:
+		return  # M5.2: a real projectile, drawn by the entity batches
 	var end: Vector2 = Vector2(float(event.get("x", 0.0)), float(event.get("y", 0.0)))
 	if bool(_weapon.get("marking", false)):  # M5.8: a missile blew up there
 		var splash: float = float((_weapon.get("stats", {}) as Dictionary).get("splash", 0.0))
@@ -95,6 +111,29 @@ func _draw_marking(px: float) -> void:
 		draw_circle(b["at"], float(b["r"]) * 0.5 * a, Color(1.0, 0.85, 0.5, 0.5 * a))
 
 
+## M5.2: the preview's reach (world px from the rim) at the current pull, -1 without one.
+func preview_reach() -> float:
+	if pull_power < 0.0 or not bool(_weapon.get("has_power", false)):
+		return -1.0
+	return lerpf(float(_weapon.get("range_min", 0.0)), float(_weapon.get("range_max", 0.0)), clampf(pull_power, 0.0, 1.0))
+
+
+## M5.2: preview end points (world), one per volley shot; empty without a pull.
+func preview_ends() -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var reach: float = preview_reach()
+	if reach < 0.0:
+		return out
+	var mount: float = float(_weapon.get("mount_angle", 0.0))
+	var base: Vector2 = Vector2.from_angle(mount) * _radius
+	var shots: int = maxi(int((_weapon.get("stats", {}) as Dictionary).get("shots", 1.0)), 1)
+	var spread: float = float(_weapon.get("spread", 0.0))
+	for j: int in shots:
+		var a: float = mount + (float(j) - 0.5 * float(shots - 1)) * spread
+		out.append(base + Vector2.from_angle(a) * reach)
+	return out
+
+
 func _draw() -> void:
 	var px: float = 1.0 / maxf(view_zoom, 0.01)
 	for t: Dictionary in _tracers:
@@ -117,3 +156,19 @@ func _draw() -> void:
 		var ready: bool = int(_weapon.get("charges", 0)) > 0
 		var line: Color = Color(col, 0.55 if ready else 0.22)
 		draw_dashed_line(base + dir * 18.0 * px, base + dir * reach, line, 2.0 * px, 10.0 * px)
+		_draw_pull(base, ready, px)
+
+
+func _draw_pull(base: Vector2, ready: bool, px: float) -> void:
+	var ends: Array[Vector2] = preview_ends()
+	if ends.is_empty():
+		return
+	var col: Color = Palette.LIT if ready else Color(DARK, 0.6)
+	if pull_world.is_finite():  # the band, pulled to the finger
+		var side: Vector2 = Vector2.from_angle(float(_weapon.get("mount_angle", 0.0))).orthogonal() * 10.0 * px
+		draw_line(base + side, pull_world, Color(col, 0.7), 2.0 * px, true)
+		draw_line(base - side, pull_world, Color(col, 0.7), 2.0 * px, true)
+		draw_circle(pull_world, 6.0 * px, Color(col, 0.8))
+	for end: Vector2 in ends:
+		draw_line(base, end, col, 3.0 * px, true)
+		draw_arc(end, 9.0 * px, 0.0, TAU, 20, col, 2.0 * px, true)

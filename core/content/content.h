@@ -624,9 +624,12 @@ inline constexpr int kWeaponNodes = 4;
 // Mount: fires along the weapon mount's normal, so rotation aims it (Q9,
 // the Slingshot). Free: fires at any bearing the command names.
 enum class WeaponAim : uint8_t { Mount, Free };
+// M5.2: pierce (extra enemies a projectile passes through), shots (projectiles
+// per FireWeapon, fanned spreadDeg apart) and speed (> 0: the weapon launches
+// real projectiles into the projectile pool instead of the instant M5.1 shot).
 // M5.8: salvo (missiles per mark, whole number >= 1) and delay (seconds from
 // a batch's first mark to its automatic launch) are read by marking weapons.
-enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Salvo, Delay, Count };
+enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Pierce, Shots, Speed, Salvo, Delay, Count };
 inline constexpr int kWeaponStatCount = static_cast<int>(WeaponStat::Count);
 const char* weapon_stat_name(WeaponStat stat);  // JSON name ("cooldown")
 
@@ -664,6 +667,14 @@ struct WeaponDef {
   WeaponStats base;  // charges is a whole number >= 1
   std::vector<WeaponBranchDef> branches;  // kWeaponBranches
   VisualDef visual;
+  // M5.2 pull-to-power (the Slingshot): FireWeapon carries a power in [0, 1]
+  // (how far the player pulled); range and speed scale linearly from
+  // minRange / minSpeed (fractions of the stat) at power 0 to the full stat
+  // at power 1. Without the block every shot is full power.
+  bool hasPower = false;
+  float minRange = 1.0f;
+  float minSpeed = 1.0f;
+  float spread = 0.0f;  // rad between neighbouring shots of one volley (shots > 1)
   // M5.8 marking weapons (Target Missiles), the "marks" block: the MarkTarget
   // command places a mark (one charge each, so `charges` is the mark cap);
   // `delay` after a batch's first mark (or at FireWeapon = LAUNCH) every mark
@@ -692,6 +703,10 @@ struct XpRulesDef {
   float planetKill = 0.0f;
   std::vector<float> toNext;
   float growth = 1.25f;
+};
+
+struct CardRulesDef {  // M5.7 rules.json "cards"
+  float interestCap = 40.0f;  // most stardust the interest stat pays per cleared wave
 };
 
 struct RulesDef {  // content/rules.json: global tunables
@@ -727,6 +742,7 @@ struct RulesDef {  // content/rules.json: global tunables
   EnrageRulesDef enrage;    // M4.7
   WeaponRulesDef weapons;   // M5.1
   XpRulesDef xp;            // M5.6
+  CardRulesDef cards;       // M5.7
 };
 
 // --- M5.6 level-up cards (content/cards/*.json) -------------------------------
@@ -736,14 +752,40 @@ struct RulesDef {  // content/rules.json: global tunables
 // for buildings matching `kinds` / `building`), world stats are read by the
 // systems that use them (World::cardMods), Stardust and PlanetHp apply once per
 // pick. No card id appears in engine code.
-enum class CardStat : uint8_t { Damage, FireRate, Range, Income, BeamWidth, PlanetHp, Stardust, Count };
+//
+// M5.7 adds world stats (each read by the system that owns the number):
+// rotationSpeed (planet max spin and acceleration), shieldWidth / shieldEnergy
+// (every Shield's arc and full energy), drillHeat (heat rise of overheating
+// drills), cooling (coolers), activeCooldown (tower actives), lightCharge
+// (rules.lightChargeMult, the lit recharge speed-up), litDamage (a building
+// stat: damage while the site is lit and unshaded), weaponDamage / weaponCooldown /
+// weaponCharges (the M5.1 weapon), planetRegen (HP/s during waves), scoutCost,
+// xpGain, interest (share of the banked stardust paid when a wave is cleared,
+// at most rules.cards.interestCap).
+enum class CardStat : uint8_t {
+  Damage, FireRate, Range, Income, BeamWidth, PlanetHp, Stardust,
+  RotationSpeed, ShieldWidth, ShieldEnergy, DrillHeat, Cooling, ActiveCooldown, LightCharge, LitDamage,
+  WeaponDamage, WeaponCooldown, WeaponCharges, PlanetRegen, ScoutCost, XpGain, Interest, Count
+};
+inline constexpr int kCardStatCount = static_cast<int>(CardStat::Count);
+// Building stats multiply the slot multipliers (filter `kinds` / `building`).
+inline constexpr bool cardBuildingStat(CardStat s) {
+  return s == CardStat::Damage || s == CardStat::FireRate || s == CardStat::Range || s == CardStat::Income ||
+         s == CardStat::LitDamage;
+}
+// Applied once per pick (not a lasting modifier).
+inline constexpr bool cardOnPickStat(CardStat s) { return s == CardStat::PlanetHp || s == CardStat::Stardust; }
+// "add" stats (per stack, summed); every other stat takes "mul" (per stack, multiplied).
+inline constexpr bool cardAddStat(CardStat s) {
+  return cardOnPickStat(s) || s == CardStat::WeaponCharges || s == CardStat::PlanetRegen || s == CardStat::Interest;
+}
 inline constexpr int kCardOfferSize = 3;
 inline constexpr int kMaxCardStacks = 50;
 inline constexpr uint32_t kMaxCards = 256;
 
 struct CardEffect {
   CardStat stat = CardStat::Damage;
-  ModOp op = ModOp::Mul;  // building stats and BeamWidth: Mul; PlanetHp, Stardust: Add
+  ModOp op = ModOp::Mul;  // cardAddStat(stat) ? Add : Mul
   float value = 1.0f;     // per stack
   uint32_t kinds = ~0u;   // building stats: bit per BuildingKind it affects
   int building = kNoIndex;  // building stats: only this building (index), else every kind in `kinds`
@@ -766,6 +808,44 @@ struct CardDef {
   bool hasRequirements() const { return !requiresCards.empty() || !requiresBuildings.empty(); }
 };
 
+// --- M5.4 planet abilities (content/abilities/*.json) ------------------------
+// One ability per run, picked before the first wave (SelectAbility) and
+// locked once a wave runs. Only the ActivateAbility command fires it (Q2).
+// After activation the effects run for `duration` seconds and the ability
+// recharges over `cooldown` seconds (counted from the activation), faster
+// with the planet's light: rate = 1 + (lightChargeMult - 1) x World::channel
+// (the lit, unshaded share of the solar panel capacity), so a planet whose
+// panels sit in the beam recharges up to lightChargeMult x faster. An ability
+// is a list of generic effects; the engine reads effect kinds, never ids.
+enum class AbilityEffectKind : uint8_t {
+  Ring,          // a damaging ring sweeping from the surface out to `reach` over the duration; hits each enemy once
+  Slow,          // enemies (and with `falling`, falling objects) within `reach` slowed by `amount` while it runs
+  Push,          // at activation: enemies within `reach` pushed `amount` world units outward
+  StripShields,  // at activation: enemies within `reach` lose their shield
+  Count
+};
+const char* ability_effect_kind_name(AbilityEffectKind kind);  // JSON name ("ring")
+
+struct AbilityEffectDef {
+  AbilityEffectKind kind = AbilityEffectKind::Ring;
+  float reach = 0.0f;   // altitude above the surface it covers; 0 = everywhere
+  float damage = 0.0f;  // Ring: per enemy hit
+  DamageType damageType = DamageType::Energy;
+  float amount = 0.0f;  // Slow: speed fraction taken off (0..kMaxSlow); Push: distance
+  bool falling = false; // Slow: falling objects too
+};
+
+struct AbilityDef {
+  std::string id;
+  std::string name;
+  std::string description;
+  float cooldown = 30.0f;  // seconds at 1x, from the activation
+  float duration = 0.0f;   // seconds the effects run (0 = instant only)
+  bool lightCharged = true;
+  std::vector<AbilityEffectDef> effects;
+  VisualDef visual;
+};
+
 struct ContentDB {
   RulesDef rules;
   DamageRulesDef damage;  // M2.3
@@ -778,6 +858,7 @@ struct ContentDB {
   std::vector<EnemyPlanetDef> enemyPlanets;  // M4.2
   std::vector<WeaponDef> weapons;  // M5.1
   std::vector<CardDef> cards;                // M5.6
+  std::vector<AbilityDef> abilities;         // M5.4
 
   // id -> index, kNoIndex when unknown.
   int planet_index(const std::string& id) const { return lookup(planetIds, id); }
@@ -789,6 +870,7 @@ struct ContentDB {
   int enemy_planet_index(const std::string& id) const { return lookup(enemyPlanetIds, id); }  // M4.2
   int weapon_index(const std::string& id) const { return lookup(weaponIds, id); }  // M5.1
   int card_index(const std::string& id) const { return lookup(cardIds, id); }  // M5.6
+  int ability_index(const std::string& id) const { return lookup(abilityIds, id); }  // M5.4
 
   // Enemy indices from `enemy` down its popsInto chain, itself first
   // (drifter_green -> {green, blue, red}). Empty for an invalid index.
@@ -804,6 +886,7 @@ struct ContentDB {
   std::unordered_map<std::string, int> enemyPlanetIds;  // M4.2
   std::unordered_map<std::string, int> weaponIds;  // M5.1
   std::unordered_map<std::string, int> cardIds;         // M5.6
+  std::unordered_map<std::string, int> abilityIds;      // M5.4
 
  private:
   static int lookup(const std::unordered_map<std::string, int>& m, const std::string& id) {

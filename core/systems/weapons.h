@@ -33,6 +33,7 @@ struct World;
 struct Hasher;
 
 inline constexpr uint32_t kMaxWeaponShots = 8;  // FireWeapon commands resolved in one tick
+inline constexpr int kMaxWeaponVolley = 9;       // M5.2: projectiles per FireWeapon at most
 inline constexpr uint32_t kMaxWeaponMarks = 16;  // M5.8: marks waiting for a salvo at most
 
 struct WeaponState {
@@ -48,6 +49,8 @@ struct WeaponState {
   // is rebuilt (world bearings).
   uint8_t pending = 0;
   float pendingBearing[kMaxWeaponShots] = {};
+  float pendingPower[kMaxWeaponShots] = {};  // M5.2: pull power in [0, 1]
+  uint32_t hits = 0;  // M5.2: enemies struck by the weapon's projectiles over the run
   bool lit = false;  // derived each tick (not hashed): mount lit and unshaded
   // M5.8 marking weapons: marks placed and not launched yet. markEnemy is the
   // marked enemy's pool index (kept current through enemy removals,
@@ -62,8 +65,28 @@ struct WeaponState {
   uint32_t missilesLaunched = 0;
 };
 
+// M5.2 projectile weapons (stats.speed > 0, the Slingshot): FireWeapon
+// launches `shots` projectiles from the mount into World::projectiles
+// (flag kProjectileWeapon, type = weapon index), fanned def.spread apart around
+// the aim bearing. Each flies straight at the power-scaled speed out to the
+// power-scaled range and pierces: it hits up to 1 + `pierce` enemies, each
+// for `damage` x the soft-counter multiplier (no falloff, no focus), counted in
+// WeaponState::hits. `splash` > 0 turns the first hit into a blast that ends
+// the shot. WeaponFired {x/y: where the centre shot's flight ends, value: 0}.
+// Weapon projectiles skip the towers' `collisions`; weaponProjectiles hits
+// and expires them.
+struct WeaponLaunch {
+  float range = 0.0f;
+  float speed = 0.0f;
+};
+// Range and speed of one shot at pull `power` (clamped to [0, 1]): linear from
+// def.minRange / def.minSpeed x the stat at 0 to the full stat at 1; a weapon
+// without a power block always gets the full stats.
+WeaponLaunch weaponLaunch(const WeaponDef& def, const WeaponStats& stats, float power);
+
 // Effective stats of `def` with `nodes` unlocked per branch:
-// (base + adds) x muls; charges rounded and >= 1; cooldown >= minCooldown.
+// (base + adds) x muls; charges rounded and >= 1; cooldown >= minCooldown;
+// pierce rounded, shots rounded in [1, kMaxWeaponVolley] (M5.2).
 WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCooldown);
 // The run's weapon now (zeros without a pick).
 WeaponStats weaponStats(const World& world);
@@ -78,11 +101,12 @@ bool weaponMountLit(const World& world);
 bool selectWeapon(World& world, int32_t weapon);
 // FireWeapon: during a wave only; NoWeapon without a pick; ActiveNotReady with
 // no charge left (value = seconds to the next). `bearing` (world rad) is used
-// by free-aim weapons only. The shot resolves later in the same tick and
+// by free-aim weapons only; `power` in [0, 1] (M5.2, the pull) only by
+// weapons with a power block. The shot resolves later in the same tick and
 // emits WeaponFired {a: weapon, b: enemy type hit or -1, x/y: end point,
 // value: damage dealt}. M5.8: a marking weapon does not shoot: FireWeapon is
 // its LAUNCH (the waiting marks' salvo goes this tick; NotAllowed with none).
-bool fireWeapon(World& world, float bearing);
+bool fireWeapon(World& world, float bearing, float power = 1.0f);
 // UnlockWeaponNode: `node` must be the next locked node of `branch`
 // (NotAllowed otherwise); Unaffordable (value = cost) without the points.
 // Emits WeaponNodeUnlocked {a: branch, b: node, x: weapon, value: points left}.
@@ -123,6 +147,11 @@ bool weaponLevelUp(World& world, uint32_t levelUps);
 // Pipeline system, after spatialRebuild: light state, recharge, pick lock,
 // and the shots fired this tick.
 void weapons(World& world, float dt);
+
+// M5.2 pipeline system, after collisions: weapon projectiles (flag
+// kProjectileWeapon) hit enemies along the path flown this tick, pierce, and
+// expire at their range.
+void weaponProjectiles(World& world, float dt);
 
 // Feeds the weapon state into the world hash (only once a weapon or a skill
 // point exists, so older runs keep their hashes).

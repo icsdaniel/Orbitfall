@@ -264,6 +264,11 @@ func rotate_input(v: float) -> void:
 	_rot_input = clampf(v, -1.0, 1.0)
 
 
+## M5.2: records the call only (the mock has no weapons).
+func fire_weapon(bearing: float = 0.0, power: float = 1.0) -> void:
+	_record(&"fire_weapon", [bearing, power])
+
+
 func place_building(slot: int, building: int, aim_offset: float = 0.0, layer: int = 0) -> void:
 	# The M1 three-argument form is recorded as it was called.
 	_record(&"place_building",
@@ -2586,6 +2591,16 @@ const MOCK_CARDS: Array[Dictionary] = [
 	{"index": 3, "id": "bullet_storm", "name": "Bullet Storm",
 		"text": "Gatlings fire 25% faster and deal 10% more damage.", "weight": 12.0,
 		"max_stacks": 1, "evolution": true, "requires": ["Rapid Fire x5", "Gatling built"]},
+	# M5.7: the longest names and texts, for the card panel's readability check.
+	{"index": 4, "id": "compound_interest", "name": "Compound Interest",
+		"text": "Each cleared wave pays 5% of your banked stardust (at most 40).", "weight": 5.0,
+		"max_stacks": 3, "evolution": false, "requires": []},
+	{"index": 5, "id": "sun_charged", "name": "Sun Charged",
+		"text": "Lit actives, shields and weapons recharge 15% faster still.", "weight": 8.0,
+		"max_stacks": 3, "evolution": false, "requires": []},
+	{"index": 6, "id": "photosphere", "name": "Photosphere",
+		"text": "Towers in the sun beam deal 15% more damage; lit recharge 15% faster.", "weight": 12.0,
+		"max_stacks": 1, "evolution": true, "requires": ["Sunforged x3", "Sun Charged x1"]},
 ]
 var _level: Dictionary = {"level": 1, "xp": 0.0, "xp_to_next": 15.0, "pending": 0, "skill_points": 0}
 var _card_offer: Array[int] = []

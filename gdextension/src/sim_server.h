@@ -228,7 +228,8 @@ class SimServer : public Node {
   // for buildings without an active.
   PackedFloat32Array get_site_actives() const;
   // M5.3: how many times faster an active recharges on a lit, unshaded slot.
-  float get_light_charge_mult() const { return content_.rules.lightChargeMult; }
+  // M5.7: with the lightCharge card stat.
+  float get_light_charge_mult() const;
   // --- M2.6 towers batch 1 (end) ---
 
   // --- M2.11 bent aim and focus fire (begin) ---
@@ -317,14 +318,16 @@ class SimServer : public Node {
   // its cost in skill points; WeaponNodeUnlocked {a: branch, b: node, value:
   // points left}. debug_grant_skill_points: SkillPointsGranted {a: unspent}.
   void select_weapon(int64_t index);
-  void fire_weapon(float bearing);
+  void fire_weapon(float bearing, float power = 1.0f);  // M5.2: power = pull in [0, 1]
   void unlock_weapon_node(int64_t branch, int64_t node);
   void debug_grant_skill_points(int64_t points);
   // The run's weapon: {index (-1 = none picked), id, name, aim, locked,
   // charges, charges_max, recharge (s left at 1x), recharge_frac (0..1 of the
   // charge being refilled), lit (recharging lightChargeMult x faster),
   // light_mult, mount_angle (world rad, interpolated), skill_points,
-  // points_granted, shots_fired, nodes (PackedInt32Array per branch), stats}.
+  // points_granted, shots_fired, nodes (PackedInt32Array per branch), stats;
+  // M5.2: has_power, range_min / range_max (range at no / full pull), spread
+  // (rad between volley shots), hits}.
   Dictionary get_weapon() const;
   // The picked weapon's tree, branch by branch: [{branch, branch_name, node,
   // id, name, cost, unlocked, next (the branch's next node), can_unlock,
@@ -340,6 +343,26 @@ class SimServer : public Node {
   void mark_target(Vector2 world_pos, float tolerance);
   TypedArray<Dictionary> get_weapon_marks() const;
   // --- M5.1 (end) ---
+
+  // --- M5.4 planet abilities (begin) ---
+  // Every ability in content order: {index, id, name, description, cooldown,
+  // duration, light_charged, color (palette key), effects: [{kind ("ring",
+  // "slow", "push", "stripShields"), reach, damage, damage_type, amount,
+  // falling}]}.
+  TypedArray<Dictionary> get_ability_defs() const;
+  // Commands. select_ability: before the first wave only (the pick then
+  // lasts the run); AbilitySelected {a: index}. activate_ability: the only
+  // way it fires; AbilityActivated {a, value: cooldown} or CommandRejected
+  // (reason NoAbility / ActiveNotReady / WrongPhase).
+  void select_ability(int64_t index);
+  void activate_ability();
+  // The run's ability: {index (-1 = none), locked, activations, rate (cooldown
+  // speed now, 1 .. light_mult), lit (rate > 1: panels in the beam),
+  // light_mult; once picked also id, name, color, light_charged, cooldown (s
+  // left at 1x), cooldown_max, cooldown_frac (0..1 recharged), ready, active
+  // (s of effect left), elapsed, duration, effects}.
+  Dictionary get_ability() const;
+  // --- M5.4 (end) ---
 
   // --- extras (not in CONTRACT.md) ---
   // Colours for palette keys that are not colour tiers ("enemy.eclipser"); default white.

@@ -9,6 +9,9 @@ extends PanelContainer
 ## M5.8: a marking weapon (Target Missiles) shows its marks left as pips and
 ## FIRE becomes LAUNCH (with the marks waiting and the seconds to the salvo);
 ## marks themselves come from taps on enemies (MarkController).
+## M5.2 pull-powered weapons (the Slingshot): hold X to draw (power rises to
+## full in `charge_seconds`), release to fire; FIRE fires a full pull; touch
+## and mouse pull from the planet's core (InputRouter).
 
 signal fire_requested  # a mount weapon, or X with no cursor
 signal skills_requested
@@ -16,11 +19,16 @@ signal skills_requested
 var sim: Node
 ## True while a free-aim weapon waits for the tap that names its target.
 var armed: bool = false
+## M5.2: X held on a pull-powered weapon: the power drawn so far.
+var key_charging: bool = false
+var key_power: float = 0.0
+var charge_seconds: float = 0.8
 
 var _name: Label
 var _pips: Label
 var _bar: ProgressBar
 var _lit: Label
+var _hint: Label
 var fire_button: Button
 var skills_button: Button
 ## M5.6: gold "+N" badge on SKILLS while a skill point is unspent.
@@ -50,6 +58,9 @@ func _init() -> void:
 	_bar.max_value = 1.0
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_bar)
+	_hint = UiKit.label("", 16, Palette.TEXT_DIM)  # M5.2: how to pull
+	_hint.visible = false
+	box.add_child(_hint)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 10)
 	box.add_child(row)
@@ -109,6 +120,11 @@ func refresh() -> void:
 		if fire_button.disabled:
 			armed = false
 		fire_button.text = "TAP TARGET" if armed else "FIRE  X"
+	_hint.visible = has_power()
+	_hint.text = "Drag from the core, or hold X"
+	if fire_button.disabled:
+		key_charging = false
+		key_power = 0.0
 	var points: int = int(_info.get("skill_points", 0))
 	skills_button.text = "SKILLS (%d)" % points if points > 0 else "SKILLS  K"
 	# M5.6: level-ups earn the points; the badge says one waits to be spent.
@@ -125,11 +141,27 @@ func is_free_aim() -> bool:
 	return str(_info.get("aim", "mount")) == "free"
 
 
-## Fires at `bearing` (world rad); a mount weapon ignores it.
-func fire_at(bearing: float) -> void:
+## M5.2: the weapon takes a pull power (the Slingshot).
+func has_power() -> bool:
+	return bool(_info.get("has_power", false))
+
+
+## Fires at `bearing` (world rad); a mount weapon ignores it. `power` in
+## [0, 1] is the pull (M5.2; weapons without a power block ignore it).
+func fire_at(bearing: float, power: float = 1.0) -> void:
 	armed = false
 	if sim != null and sim.has_method(&"fire_weapon"):
-		sim.fire_weapon(bearing)
+		sim.fire_weapon(bearing, power)
+
+
+func _process(delta: float) -> void:
+	advance_charge(delta)
+
+
+## M5.2: X held: the drawn power rises to 1 over charge_seconds. Public for tests.
+func advance_charge(delta: float) -> void:
+	if key_charging:
+		key_power = minf(key_power + delta / maxf(charge_seconds, 0.01), 1.0)
 
 
 func _on_fire_pressed() -> void:
@@ -143,9 +175,21 @@ func _on_fire_pressed() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
-	if key == null or not key.pressed or key.echo or not visible:
+	if key == null or key.echo or not visible:
 		return
 	var code: int = key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
+	if code == KEY_X and has_power():  # M5.2: hold to draw, release to fire
+		if key.pressed:
+			key_charging = true
+			key_power = 0.0
+		elif key_charging:
+			key_charging = false
+			fire_at(0.0, key_power)
+			key_power = 0.0
+		get_viewport().set_input_as_handled()
+		return
+	if not key.pressed:
+		return
 	if code == KEY_X:
 		fire_requested.emit()
 		get_viewport().set_input_as_handled()
@@ -163,6 +207,7 @@ static func num(v: float) -> String:
 
 const STAT_NAMES: Dictionary[String, String] = {
 	"damage": "Damage", "cooldown": "Reload", "charges": "Charges", "range": "Range", "splash": "Splash",
+	"pierce": "Pierce", "shots": "Shots", "speed": "Speed",  # M5.2
 	"salvo": "Missiles per mark", "delay": "Salvo delay"}  # M5.8
 
 

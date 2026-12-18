@@ -12,6 +12,16 @@ extends Node
 ##    C -> `codex_toggled`, Escape -> `codex_close_requested`,
 ##    W/Up -> `layer_step_requested(+1)`, S/Down -> `layer_step_requested(-1)` (M2.1),
 ##    V -> `view_cycle_requested`, M -> `map_toggle_requested` (M4.1)
+##  - M5.2 slingshot pull: while `pull_enabled` says a pull-powered weapon is
+##    armed (picked, wave running), a press that STARTS inside the core zone
+##    (within `pull_core_frac` of the planet radius, at least `pull_core_min_px`)
+##    and moves past the tap threshold is a pull, not a grab: its length sets
+##    the power (full at `pull_full_px`), `pull_changed` follows it, and the
+##    release fires sim.fire_weapon(0, power) (`pull_released`). A release
+##    below `pull_min_power` cancels (`pull_cancelled`), so sliding back to the
+##    core is "never mind". A press that starts outside the core zone spins the
+##    planet as before; a press in the core that does not move is still a tap;
+##    a second finger cancels the pull into a pinch.
 ## Commands go straight to the sim; everything else is a signal for Game.
 
 signal tapped(screen_pos: Vector2)
@@ -30,6 +40,10 @@ signal layer_step_requested(direction: int)
 ## M4.1: keyboard paths of the view button (Build -> Watch -> Map) and of Map.
 signal view_cycle_requested
 signal map_toggle_requested
+## M5.2: the slingshot pull (power in [0, 1], finger on screen).
+signal pull_changed(power: float, screen_pos: Vector2)
+signal pull_released(power: float)
+signal pull_cancelled
 
 const PHASE_INTERMISSION: int = 0
 
@@ -55,6 +69,18 @@ var double_tap_px: float = 56.0
 var long_press_seconds: float = 0.5
 var wheel_step: float = 1.2
 
+## M5.2: returns true while a drag from the core should pull the weapon.
+var pull_enabled: Callable = Callable()
+var pull_core_frac: float = 0.5
+var pull_core_min_px: float = 44.0
+## Pull length (px) for full power: max of this and the planet radius.
+var pull_full_px: float = 160.0
+var pull_min_power: float = 0.1
+## True while a pull is in progress; its power and the finger position.
+var pulling: bool = false
+var pull_power: float = 0.0
+var pull_point: Vector2 = Vector2.ZERO
+
 ## Taps since the run started (debug overlay: taps/min).
 var tap_count: int = 0
 
@@ -77,6 +103,7 @@ var _drag_value: float = 0.0
 var _button_value: float = 0.0
 var _keys: Dictionary[int, bool] = {}
 var _sent_rotate: float = 0.0
+var _pull_candidate: bool = false
 
 
 func configure(config: ClientConfig) -> void:
@@ -88,6 +115,8 @@ func configure(config: ClientConfig) -> void:
 	double_tap_seconds = config.num("input", "doubleTapSeconds", double_tap_seconds)
 	double_tap_px = config.num("input", "doubleTapPx", double_tap_px)
 	long_press_seconds = config.num("input", "longPressSeconds", long_press_seconds)
+	pull_core_frac = config.num("input", "pullCoreFrac", pull_core_frac)
+	pull_full_px = config.num("input", "pullFullPx", pull_full_px)
 	wheel_step = config.num("input", "wheelStep", wheel_step)
 
 
@@ -172,10 +201,12 @@ func _touch_down(index: int, pos: Vector2) -> void:
 		_moved = false
 		_long_fired = false
 		_end_grab()
+		_pull_candidate = in_pull_zone(pos) and pull_enabled.is_valid() and bool(pull_enabled.call())
 	else:
 		# A second finger turns the gesture into a pinch.
 		_primary = -1
 		_end_grab()
+		_cancel_pull()
 		_pinch_distance = _pinch_span()
 
 
@@ -194,6 +225,12 @@ func _touch_move(index: int, pos: Vector2) -> void:
 	var offset: Vector2 = pos - _start
 	if offset.length() > tap_max_px:
 		_moved = true
+	if _moved and _pull_candidate:  # M5.2: a drag from the core pulls, never spins
+		pulling = true
+		pull_point = pos
+		pull_power = pull_power_for(pos)
+		pull_changed.emit(pull_power, pos)
+		return
 	if _moved:
 		if not _grabbing:
 			# The movement before the drag threshold counts too.
@@ -216,6 +253,10 @@ func _touch_up(index: int, pos: Vector2) -> void:
 		return
 	_primary = -1
 	_end_grab()
+	if pulling:
+		_release_pull(pos)
+		return
+	_pull_candidate = false
 	if not _moved and not _long_fired:
 		_tap(pos)
 
@@ -264,6 +305,39 @@ func _key(key: InputEventKey) -> void:
 		KEY_M:
 			if key.pressed:
 				map_toggle_requested.emit()
+
+
+## M5.2: inside the core zone a press may start a slingshot pull.
+func in_pull_zone(pos: Vector2) -> bool:
+	return pos.distance_to(planet_centre) <= maxf(planet_radius_px * pull_core_frac, pull_core_min_px)
+
+
+## M5.2: pull power for the finger at `pos`: its distance from where the
+## press started, over the full-pull length.
+func pull_power_for(pos: Vector2) -> float:
+	var full: float = maxf(pull_full_px, planet_radius_px)
+	return clampf(pos.distance_to(_start) / full, 0.0, 1.0)
+
+
+func _release_pull(pos: Vector2) -> void:
+	var power: float = pull_power_for(pos)
+	pulling = false
+	_pull_candidate = false
+	pull_power = 0.0
+	if power < pull_min_power:
+		pull_cancelled.emit()
+		return
+	if sim != null:
+		sim.fire_weapon(0.0, power)
+	pull_released.emit(power)
+
+
+func _cancel_pull() -> void:
+	_pull_candidate = false
+	if pulling:
+		pulling = false
+		pull_power = 0.0
+		pull_cancelled.emit()
 
 
 ## Planet rotation (rad) that moving a finger from `a` to `b` asks for: the change

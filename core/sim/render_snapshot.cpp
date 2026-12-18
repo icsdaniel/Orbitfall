@@ -70,11 +70,14 @@ uint32_t fillProjectileRenderBuffer(const World& world, float* out, uint32_t max
   const float back = backstep(world, params.alpha);
   const uint32_t n = p.count < maxInstances ? p.count : maxInstances;
   for (uint32_t i = 0; i < n; ++i) {
+    // M5.2: a player weapon's shot (type = weapon index) draws as a big bullet;
     // M5.8: weapon missiles (type = weapon index) draw as the larger shell.
-    const int kind = (p.flags[i] & kProjectileMissile) ? 1 : static_cast<int>(db.buildings[p.type[i]].projectile.kind);
+    const bool weapon = (p.flags[i] & kProjectileWeapon) != 0;
+    const bool missile = (p.flags[i] & kProjectileMissile) != 0;
+    const int kind = missile ? 1 : weapon ? 0 : static_cast<int>(db.buildings[p.type[i]].projectile.kind);
     float* o = out + static_cast<size_t>(i) * kRenderFloatsPerInstance;
     writeTransform(o, p.posX[i] - p.velX[i] * back, p.posY[i] - p.velY[i] * back, p.velX[i],
-                   p.velY[i], params.projectileRadius[kind < 2 ? kind : 0]);
+                   p.velY[i], params.projectileRadius[kind < 2 ? kind : 0] * (weapon ? params.weaponShotScale : 1.0f));
     for (int c = 0; c < 4; ++c) o[8 + c] = params.projectileColor[c];
     o[12] = static_cast<float>(static_cast<int>(Shape::Circle));
     o[13] = -1.0f;

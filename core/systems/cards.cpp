@@ -9,10 +9,6 @@
 namespace orbitfall {
 namespace {
 
-bool buildingStat(CardStat s) {
-  return s == CardStat::Damage || s == CardStat::FireRate || s == CardStat::Range || s == CardStat::Income;
-}
-
 bool buildingStands(const World& world, int building) {
   const uint32_t n = world.siteCount();
   for (uint32_t s = 0; s < n; ++s)
@@ -150,12 +146,53 @@ void recomputeCardMods(World& world) {
   for (size_t c = 0; c < world.cardStacks.size(); ++c) {
     const int stacks = world.cardStacks[c];
     if (stacks == 0) continue;
-    for (const CardEffect& fx : world.content->cards[c].effects)
-      if (fx.stat == CardStat::BeamWidth) world.cardMods.beamWidthMult *= std::pow(fx.value, static_cast<float>(stacks));
+    for (const CardEffect& fx : world.content->cards[c].effects) {
+      if (cardBuildingStat(fx.stat) || cardOnPickStat(fx.stat)) continue;
+      World::CardMods& m = world.cardMods;
+      const float k = static_cast<float>(stacks);
+      const float mul = std::pow(fx.value, k);
+      switch (fx.stat) {
+        case CardStat::BeamWidth: m.beamWidthMult *= mul; break;
+        case CardStat::RotationSpeed: m.rotSpeedMult *= mul; break;
+        case CardStat::ShieldWidth: m.shieldWidthMult *= mul; break;
+        case CardStat::ShieldEnergy: m.shieldEnergyMult *= mul; break;
+        case CardStat::DrillHeat: m.drillHeatMult *= mul; break;
+        case CardStat::Cooling: m.coolingMult *= mul; break;
+        case CardStat::ActiveCooldown: m.activeCooldownMult *= mul; break;
+        case CardStat::LightCharge: m.lightChargeMult *= mul; break;
+        case CardStat::WeaponDamage: m.weaponDamageMult *= mul; break;
+        case CardStat::WeaponCooldown: m.weaponCooldownMult *= mul; break;
+        case CardStat::ScoutCost: m.scoutCostMult *= mul; break;
+        case CardStat::XpGain: m.xpGainMult *= mul; break;
+        case CardStat::WeaponCharges: m.weaponChargesAdd += fx.value * k; break;
+        case CardStat::PlanetRegen: m.planetRegen += fx.value * k; break;
+        case CardStat::Interest: m.interest += fx.value * k; break;
+        default: break;
+      }
+    }
   }
 }
 
+void cardRegen(World& world, float dt) {
+  const float regen = world.cardMods.planetRegen;
+  if (!(regen > 0.0f) || !world.running() || !(dt > 0.0f) || world.planetHp <= 0.0f) return;
+  world.planetHp += regen * dt;
+  if (world.planetHp > world.planetHpMax) world.planetHp = world.planetHpMax;
+}
+
+float payInterest(World& world) {
+  const float share = world.cardMods.interest;
+  if (!(share > 0.0f) || world.content == nullptr || !(world.stardust > 0.0f)) return 0.0f;
+  float pay = world.stardust * share;
+  const float cap = world.content->rules.cards.interestCap;
+  if (pay > cap) pay = cap;
+  if (!(pay > 0.0f)) return 0.0f;
+  addStardust(world, pay);
+  return pay;
+}
+
 void applyCardBuildingMods(const World& world, BuildingSlot& b) {
+  b.litDamageMult = 1.0f;
   if (world.content == nullptr || b.type < 0) return;
   const BuildingDef& def = world.content->buildings[static_cast<size_t>(b.type)];
   const uint32_t kindBit = 1u << static_cast<uint32_t>(def.kind);
@@ -163,7 +200,7 @@ void applyCardBuildingMods(const World& world, BuildingSlot& b) {
     const int stacks = world.cardStacks[c];
     if (stacks == 0) continue;
     for (const CardEffect& fx : world.content->cards[c].effects) {
-      if (!buildingStat(fx.stat)) continue;
+      if (!cardBuildingStat(fx.stat)) continue;
       if (fx.building != kNoIndex ? fx.building != b.type : (fx.kinds & kindBit) == 0) continue;
       const float m = std::pow(fx.value, static_cast<float>(stacks));
       switch (fx.stat) {
@@ -171,6 +208,7 @@ void applyCardBuildingMods(const World& world, BuildingSlot& b) {
         case CardStat::FireRate: b.fireRateMult *= m; break;
         case CardStat::Range: b.rangeMult *= m; break;
         case CardStat::Income: b.incomeMult *= m; break;
+        case CardStat::LitDamage: b.litDamageMult *= m; break;
         default: break;
       }
     }

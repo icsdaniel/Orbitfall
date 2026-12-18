@@ -1,0 +1,8 @@
+{
+  "id": "heat_sinks",
+  "name": "Heat Sinks",
+  "text": "Overloaded drills heat up 15% slower.",
+  "weight": 5,
+  "maxStacks": 3,
+  "effects": [{ "stat": "drillHeat", "mul": 0.85}]
+}

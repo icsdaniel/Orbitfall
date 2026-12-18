@@ -115,7 +115,7 @@ func test_loadout_follows_the_planet_picker_and_sends_the_pick() -> void:
 	assert_bool(game.loadout.visible).is_false()
 	game.planet_picker.confirm()
 	assert_bool(game.loadout.visible).is_true()
-	assert_int(game.loadout.section_count()).is_equal(1)
+	assert_int(game.loadout.section_count()).is_equal(2)  # M5.4: weapon, planet ability
 	game.loadout._input(key(KEY_2, true))  # keys: 2, then Enter
 	var chosen: String = game.loadout.selected_id("weapon")
 	game.loadout._input(key(KEY_ENTER, true))
@@ -148,6 +148,7 @@ func test_weapon_flag_skips_the_loadout_and_fire_x_and_skills_k_work() -> void:
 	assert_bool(game.hud.weapon_hud.fire_button.disabled).is_false()
 	sim.drain_events()
 	game.hud.weapon_hud._unhandled_key_input(key(KEY_X, true))
+	game.hud.weapon_hud._unhandled_key_input(key(KEY_X, false))  # M5.2: the Slingshot fires on release
 	sim.step_ticks(1)
 	assert_int(_count(sim.drain_events(), "WeaponFired")).is_equal(1)
 	# K opens the skill tree; with points a tap and the 1 / 2 / 3 keys unlock.

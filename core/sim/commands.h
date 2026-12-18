@@ -24,10 +24,13 @@ enum class CommandType : uint8_t {
   ContinueEndless,  // M4.4: no payload; only in Phase::Won, starts endless (systems/endless.h)
   // M5.1 active weapons (systems/weapons.h)
   SelectWeapon,      // id = weapon index; before the first wave only
-  FireWeapon,        // value = world bearing (rad; free-aim weapons only)
+  FireWeapon,        // value = world bearing (rad; free-aim weapons only), value2 = pull power [0, 1] (M5.2)
   UnlockWeaponNode,  // slot = branch, id = node
   DebugGrantSkillPoints,  // id = points (debug and tests; M5.6 grants them from levels)
   PickCard,         // M5.6: id = choice in the open offer (0-based), slot = the card index expected there (-1 = any)
+  // M5.4 planet abilities (systems/planet_abilities.h)
+  SelectAbility,    // id = ability index; before the first wave only
+  ActivateAbility,  // no payload; fires the run's planet ability
   MarkTarget,       // M5.8: value / value2 = world x / y, id = pick tolerance (world units)
   Count
 };
@@ -117,9 +120,10 @@ inline Command selectWeapon(uint32_t tick, int32_t weapon) {  // M5.1
   c.id = weapon;
   return c;
 }
-inline Command fireWeapon(uint32_t tick, float bearing = 0.0f) {  // M5.1
+inline Command fireWeapon(uint32_t tick, float bearing = 0.0f, float power = 1.0f) {  // M5.1, M5.2 power
   Command c = make(tick, CommandType::FireWeapon);
   c.value = bearing;
+  c.value2 = power;
   return c;
 }
 inline Command unlockWeaponNode(uint32_t tick, int32_t branch, int32_t node) {  // M5.1
@@ -146,6 +150,12 @@ inline Command pickCard(uint32_t tick, int32_t choice, int32_t expectCard = -1) 
   c.id = choice;
   return c;
 }
+inline Command selectAbility(uint32_t tick, int32_t ability) {  // M5.4
+  Command c = make(tick, CommandType::SelectAbility);
+  c.id = ability;
+  return c;
+}
+inline Command activateAbility(uint32_t tick) { return make(tick, CommandType::ActivateAbility); }  // M5.4
 }  // namespace cmd
 
 // Pending commands ordered by tick; commands with equal ticks keep push order.

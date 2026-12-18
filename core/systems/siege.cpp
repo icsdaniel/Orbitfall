@@ -4,6 +4,7 @@
 
 #include "sim/mathx.h"
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/combat.h"
 #include "systems/sectors.h"
 #include "systems/upgrades.h"
@@ -75,7 +76,7 @@ void siege(World& world, float dt) {
     const BuildingDef* def = siegeDef(world, b);
     if (def == nullptr) continue;
     const bool lit = (b.flags & (kSlotLit | kSlotShaded)) == kSlotLit;
-    b.cooldown -= dt * (lit ? db.rules.lightChargeMult : 1.0f);
+    b.cooldown -= dt * (lit ? lightChargeMult(world) : 1.0f);
     if (b.cooldown < 0.0f) b.cooldown = 0.0f;
     float turn = 0.0f, bearing = 0.0f, distance = 0.0f;
     const int32_t planet = nearestPlanet(world, s, turn, bearing, distance);

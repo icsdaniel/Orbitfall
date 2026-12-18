@@ -180,6 +180,7 @@ struct Snapshot {
   bool endless = false;
   orbitfall::WeaponState weapon;  // M5.1
   float weaponMarkSize[orbitfall::kMaxWeaponMarks] = {};  // M5.8: marked enemy's radius (0 = a point)
+  orbitfall::AbilityState ability;  // M5.4
   // --- M5.6 XP and cards ---
   float planetHpMax = 0.0f;  // cards may raise it mid-run
   float xp = 0.0f, xpToNext = 0.0f;
@@ -291,6 +292,7 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
     const uint32_t k = w.weapon.markEnemy[m];
     s.weaponMarkSize[m] = k < w.enemies.count && w.content != nullptr ? w.content->enemies[w.enemies.type[k]].size : 0.0f;
   }
+  s.ability = w.ability;  // M5.4
   // M5.6
   s.planetHpMax = w.planetHpMax;
   s.xp = w.xp;
@@ -453,11 +455,11 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
     v.slot = static_cast<int32_t>(i);
     v.localAngle = w.siteAngle(static_cast<uint32_t>(i));
     v.energy = b.energy;
-    v.energyMax = def.shield.energy;
+    v.energyMax = orbitfall::shieldEnergy(w, def);  // M5.7 cards
     v.online = (b.flags & kSlotShieldOffline) == 0;
     v.chargeFrac = v.online || !(def.shield.rechargeSeconds > 0.0f) ? 0.0f : b.charge / def.shield.rechargeSeconds;
     v.lit = (b.flags & (kSlotLit | kSlotShaded)) == kSlotLit;
-    v.halfWidth = 0.5f * def.shield.width;
+    v.halfWidth = 0.5f * orbitfall::shieldWidth(w, def);
     v.domeRadius = shieldDomeRadius(w, def);
     s.shields.push_back(v);
   }

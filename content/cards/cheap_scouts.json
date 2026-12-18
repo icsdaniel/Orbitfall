@@ -1,0 +1,8 @@
+{
+  "id": "cheap_scouts",
+  "name": "Cheap Scouts",
+  "text": "Scouting an enemy planet costs 25% less.",
+  "weight": 3,
+  "maxStacks": 2,
+  "effects": [{ "stat": "scoutCost", "mul": 0.75}]
+}
