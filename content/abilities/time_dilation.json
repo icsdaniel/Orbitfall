@@ -1,0 +1,9 @@
+{
+  "id": "time_dilation", "name": "Time Dilation",
+  "description": "Time thickens around the planet: enemies and falling objects crawl for 6 s.",
+  "cooldown": 50, "duration": 6,
+  "effects": [
+    {"kind": "slow", "reach": 0, "amount": 0.6, "falling": true}
+  ],
+  "visual": {"color": "ability.time_dilation"}
+}

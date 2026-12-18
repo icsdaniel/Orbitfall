@@ -1,0 +1,9 @@
+{
+  "id": "ring_laser", "name": "Ring Laser",
+  "description": "A ring of light sweeps out from the surface and burns everything it crosses.",
+  "cooldown": 45, "duration": 1.2,
+  "effects": [
+    {"kind": "ring", "reach": 220, "damage": 3, "damageType": "energy"}
+  ],
+  "visual": {"color": "ability.ring_laser"}
+}

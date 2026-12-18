@@ -115,7 +115,7 @@ func test_loadout_follows_the_planet_picker_and_sends_the_pick() -> void:
 	assert_bool(game.loadout.visible).is_false()
 	game.planet_picker.confirm()
 	assert_bool(game.loadout.visible).is_true()
-	assert_int(game.loadout.section_count()).is_equal(1)
+	assert_int(game.loadout.section_count()).is_equal(2)  # M5.4: weapon, planet ability
 	game.loadout._input(key(KEY_2, true))  # keys: 2, then Enter
 	var chosen: String = game.loadout.selected_id("weapon")
 	game.loadout._input(key(KEY_ENTER, true))

@@ -18,6 +18,9 @@ const NAMED: Dictionary[String, Color] = {
 	"weapon.slingshot": Color(0.95, 0.70, 0.40),  # M5.1 player weapons
 	"weapon.target_missiles": Color(1.0, 0.45, 0.35),
 	"weapon.orbital_gun": Color(0.55, 0.80, 1.0),
+	"ability.ring_laser": Color(1.0, 0.55, 0.85),  # M5.4 planet abilities
+	"ability.time_dilation": Color(0.60, 0.75, 1.0),
+	"ability.magnetic_pulse": Color(0.55, 1.0, 0.75),
 	# M2.6 towers batch 1
 	"tower.flak": Color(0.95, 0.40, 0.30),
 	"tower.railgun": Color(0.75, 0.80, 1.0),
