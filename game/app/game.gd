@@ -22,6 +22,8 @@ extends Node2D
 ## the weapon without it (web: ?weapon=ID), --loadout shows it even when the picker
 ## is skipped, --skills opens the skill tree, --skill-points=N grants N (debug),
 ## --fire presses FIRE once just before a --screenshot.
+## M5.8: --ff-marks (after a fast-forward) launches a salvo at the nearest enemy in
+## reach, then marks two more and puts the Tab focus on the next (screenshots).
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -92,6 +94,7 @@ var _ff_cards: bool = false
 var _demo_cards: bool = false
 var _ff_endless: bool = false
 var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
+var _ff_marks: bool = false  # M5.8
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
 var _ff_beam: String = ""
@@ -1033,6 +1036,8 @@ func _parse_args() -> void:
 			_ff_endless = true
 		elif arg == "--ff-actives":  # M5.3
 			_ff_actives = true
+		elif arg == "--ff-marks":  # M5.8
+			_ff_marks = true
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
@@ -1286,6 +1291,18 @@ func _fast_forward() -> void:
 		for event: Dictionary in sim.drain_events():
 			if str(event.get("type", "")) == "BuildingActivated":
 				actives.on_activated(event)
+	if _ff_marks:  # M5.8: missiles in flight, marks waiting, a focus
+		for round: int in 2:
+			for k: int in (1 if round == 0 else 2):
+				marks.cycle_focus()
+				if marks.focus_index >= 0:
+					sim.mark_target(marks.focus_pos, 2.0)
+			sim.step_ticks(1)
+			if round == 0:
+				sim.fire_weapon(0.0)
+				sim.step_ticks(14)
+		marks.cycle_focus()
+		sim.step_ticks(1)
 	sim.drain_events()
 	bands.update()
 
