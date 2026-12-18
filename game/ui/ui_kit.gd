@@ -47,3 +47,14 @@ static func button(text: String, min_size: Vector2, bg: Color = Color(0.20, 0.26
 			style.bg_color = Color(bg.darkened(0.5), 0.7)
 		b.add_theme_stylebox_override(state, style)
 	return b
+
+
+## True while any node of the "modal" group (card offer, skill tree, loadout)
+## is visible: they own the number keys then.
+static func modal_open(tree: SceneTree) -> bool:
+	if tree == null:
+		return false
+	for node: Node in tree.get_nodes_in_group(&"modal"):
+		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
+			return true
+	return false

@@ -90,12 +90,24 @@ func setup(sim_node: Node, play_mode: String) -> void:
 		_lanes.append(slots)
 
 
+## M5.6: take level-up cards (off for the card-panel screenshot).
+var pick_cards: bool = true
+
+
 ## Call every step: plans once per intermission and starts the wave.
 func act() -> void:
 	if mode == "siege":
 		_steer_siege()
 	if int(sim.get_phase()) != PHASE_INTERMISSION:
 		return
+	if pick_cards and sim.has_method(&"get_level_state"):  # M5.6: take the first card on offer
+		var state: Dictionary = sim.get_level_state()
+		var offer: Array = state.get("offer", [])
+		if not offer.is_empty():
+			sim.pick_card(0)
+			return
+		if int(state.get("pending", 0)) > 0:
+			return  # the offer opens on the next tick
 	var wave: int = sim.get_wave_index()
 	if wave == _planned_wave:
 		return

@@ -194,5 +194,6 @@ func test_text_helpers() -> void:
 	assert_str(WeaponHud.mod_text({"stat": "charges", "op": "add", "value": 1.0})).is_equal("Charges +1")
 	assert_str(WeaponHud.mod_text({"stat": "cooldown", "op": "mul", "value": 0.9})).is_equal("Reload -10%")
 	assert_str(WeaponHud.change_text({"stat": "range", "before": 450.0, "after": 517.5})).is_equal("Range 450 > 517.5")
-	assert_str(WeaponHud.reject_text(14, 12)).is_equal("Weapon reloading")
-	assert_str(WeaponHud.reject_text(3, 4)).is_equal("")
+	assert_str(WeaponHud.reject_text("FireWeapon", "ActiveNotReady")).is_equal("Weapon reloading")
+	assert_str(WeaponHud.reject_text("UnlockWeaponNode", "Unaffordable")).is_equal("Not enough skill points")
+	assert_str(WeaponHud.reject_text("PlaceBuilding", "Unaffordable")).is_equal("")

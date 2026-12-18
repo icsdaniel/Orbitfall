@@ -23,6 +23,7 @@ var _key: String = ""
 
 func _init() -> void:
 	name = "SkillTreePanel"
+	add_to_group(&"modal")  # M5.1: owns number keys while open; the quick-bar's 1-9 stay off (game._quick_keys_allowed)
 	add_theme_stylebox_override(&"panel", UiKit.panel_style(Color(0.04, 0.05, 0.10, 0.95)))
 	visible = false
 	var box: VBoxContainer = VBoxContainer.new()

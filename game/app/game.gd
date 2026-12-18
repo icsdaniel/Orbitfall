@@ -85,6 +85,11 @@ var _ff_end: bool = false
 ## while the cannon is LOCKED; --ff-endless plays to victory, presses Continue
 ## (endless) and stops --ff-seconds (default 6) into the first endless wave.
 var _ff_siege: bool = false
+## M5.6 screenshots: --ff-cards stops at the first card offer between waves
+## (at or after --ff-wave when given); the playtest bot leaves it unpicked.
+var _ff_cards: bool = false
+## M5.6 screenshots on the mock: --demo-cards opens an offer with an evolution.
+var _demo_cards: bool = false
 var _ff_endless: bool = false
 var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
@@ -144,6 +149,8 @@ func _ready() -> void:
 		bands.auto_switch = false  # screenshots and bots ask for a fixed view
 	if _demo:
 		_setup_demo()
+	if _demo_cards and sim.has_method(&"debug_set_card_offer"):  # M5.6
+		sim.debug_set_card_offer([0, 3, 1], 5, 1)
 	if _demo_placement and _play == "":
 		_setup_placement_demo()
 	if _play != "":
@@ -521,8 +528,8 @@ func _handle_events() -> void:
 	for event: Dictionary in events:
 		var type: String = str(event.get("type", ""))
 		if type == "CommandRejected":
-			var weapon_text: String = WeaponHud.reject_text(int(event.get("x", 0.0)), int(event.get("b", 0)))  # M5.1
-			hud.toast(weapon_text if weapon_text != "" else _reject_text(int(event.get("b", 0))))
+			var weapon_text: String = WeaponHud.reject_text(str(event.get("command", "")), str(event.get("reason", "")))  # M5.1
+			hud.toast(weapon_text if weapon_text != "" else _reject_text(int(event.get("b", 0)), str(event.get("reason", ""))))
 		elif type == "WeaponFired":  # M5.1
 			weapon_view.add_tracer(event)
 		elif type == "BuildingActivated":  # M5.3: the cooldown it started
@@ -538,6 +545,13 @@ func _handle_events() -> void:
 			pass
 		elif str(event.get("type", "")) == "ShieldOffline":  # M2.10
 			hud.toast("Shield down - recharging")
+		elif type == "LevelUp":  # M5.6: mid-wave, the card waits for the break
+			if int(event.get("b", 0)) > 0 and hud.weapon_hud.visible:  # M5.1 skill point from this level-up
+				hud.toast("Level %d: +1 skill point (SKILLS / K)" % int(event.get("a", 0)), 2.5)
+			elif int(sim.get_phase()) == PHASE_WAVE:
+				hud.toast("Level %d! Your card waits for the break" % int(event.get("a", 0)), 2.0)
+		elif type == "CardUnlocked":  # M5.6
+			hud.toast("Evolution unlocked: %s" % _card_name(int(event.get("a", -1))), 3.0)
 		elif str(event.get("type", "")) == "AimChanged":  # M2.11
 			planet_view.sync()
 			_refresh_aim()
@@ -553,8 +567,21 @@ func _refresh_forecast() -> void:
 	hud.show_forecast(forecast)
 
 
-## Why the sim refused a command (RejectReason in core/sim/events.h).
-func _reject_text(reason: int) -> String:
+## M5.6: a card's display name by index.
+func _card_name(index: int) -> String:
+	if sim.has_method(&"get_card_defs"):
+		for c: Dictionary in sim.get_card_defs():
+			if int(c.get("index", -1)) == index:
+				return str(c.get("name", "?"))
+	return "?"
+
+
+## Why the sim refused a command (RejectReason in core/sim/events.h). The
+## real binding also names the reason (`reason_name`); later enumerators are
+## matched by that name only.
+func _reject_text(reason: int, reason_name: String = "") -> String:
+	if reason_name == "NoCardOffer" or reason_name == "InvalidChoice":
+		return "That card offer is gone"  # M5.6
 	match reason:
 		3:
 			return "No room there"
@@ -830,7 +857,7 @@ func _refresh_active() -> void:
 ## M5.3: the quick-bar's number keys stay off while anything else owns the
 ## number keys or covers the game: the planet picker, the codex, the end
 ## screen, the build menu's upgrade rows (1/2), or any visible node in the
-## "modal" group (M5.6's card offer and later modals join it).
+## "modal" group (the card offer, skill tree and loadout panels).
 func _quick_keys_allowed() -> bool:
 	if planet_picker != null and planet_picker.visible:
 		return false
@@ -838,10 +865,7 @@ func _quick_keys_allowed() -> bool:
 		return false
 	if hud.build_menu.is_open() and hud.build_menu.upgrades.is_visible_in_tree():
 		return false
-	for node: Node in get_tree().get_nodes_in_group(&"modal"):
-		if node is CanvasItem and (node as CanvasItem).is_visible_in_tree():
-			return false
-	return true
+	return not UiKit.modal_open(get_tree())
 
 
 ## M2.6: tap the tower, then its active button (or F): Overcharge. Works in
@@ -987,6 +1011,10 @@ func _parse_args() -> void:
 			_ff_shadow = true
 		elif arg == "--ff-end":
 			_ff_end = true
+		elif arg == "--ff-cards":  # M5.6
+			_ff_cards = true
+		elif arg == "--demo-cards":  # M5.6 (mock)
+			_demo_cards = true
 		elif arg == "--ff-siege":  # M4.4
 			_ff_siege = true
 		elif arg == "--ff-endless":  # M4.4
@@ -1197,10 +1225,20 @@ func _build_above_bot_towers() -> void:
 ## Plays the run with the playtest bot, as fast as the sim steps, up to the moment
 ## the --ff-* arguments ask for. Uses contract calls only.
 func _fast_forward() -> void:
-	if _ff_wave <= 0 and not _ff_shadow and not _ff_end and _ff_beam == "" and not _ff_siege and not _ff_endless:
+	if _ff_wave <= 0 and not _ff_shadow and not _ff_end and _ff_beam == "" and not _ff_siege and not _ff_endless \
+			and not _ff_cards:
 		return
+	_autoplay.pick_cards = not _ff_cards
 	for i: int in 40000:
 		var phase: int = sim.get_phase()
+		if _ff_cards and phase == PHASE_INTERMISSION and sim.has_method(&"get_level_state") \
+				and not (sim.get_level_state().get("offer", []) as Array).is_empty() \
+				and int(sim.get_wave_index()) >= _ff_wave - 1:
+			break
+		if _ff_cards and phase == PHASE_INTERMISSION and sim.has_method(&"get_level_state") \
+				and int(sim.get_level_state().get("pending", 0)) > 0:
+			sim.step_ticks(1)  # the offer opens on the next tick
+			continue
 		if phase == PHASE_WON and _ff_endless and not bool(sim.is_endless()):
 			sim.continue_endless()  # M4.4
 		elif phase >= PHASE_WON:
@@ -1214,7 +1252,7 @@ func _fast_forward() -> void:
 			break
 		if _ff_beam != "" and _beam_moment(_ff_beam == "dim"):
 			break
-		if _ff_wave > 0 and int(sim.get_wave_index()) == _ff_wave - 1:
+		if _ff_wave > 0 and int(sim.get_wave_index()) == _ff_wave - 1 and not _ff_cards:
 			if phase == PHASE_INTERMISSION and _ff_seconds < 0.0:
 				break
 			if phase == PHASE_WAVE and _ff_seconds >= 0.0 \

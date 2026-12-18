@@ -3,6 +3,7 @@
 #include "sim/pipeline.h"
 #include "sim/world.h"
 #include "systems/buildings.h"
+#include "systems/cards.h"
 #include "systems/endless.h"
 #include "systems/sectors.h"
 #include "systems/towers.h"
@@ -96,6 +97,9 @@ void apply(World& world, const Command& c) {
       break;
     case CommandType::DebugGrantSkillPoints:
       if (world.content != nullptr && c.id > 0 && c.id <= 100) grantSkillPoints(world, static_cast<uint32_t>(c.id));
+      break;
+    case CommandType::PickCard:  // M5.6
+      if (!runOver(world, c)) pickCard(world, c.id, c.slot);
       break;
     case CommandType::StartWave:
       if (world.content != nullptr && !startWave(world)) {

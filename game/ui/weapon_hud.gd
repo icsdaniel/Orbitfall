@@ -20,6 +20,8 @@ var _bar: ProgressBar
 var _lit: Label
 var fire_button: Button
 var skills_button: Button
+## M5.6: gold "+N" badge on SKILLS while a skill point is unspent.
+var skills_badge: Label
 var _info: Dictionary = {}
 
 
@@ -57,6 +59,21 @@ func _init() -> void:
 	skills_button.add_theme_font_size_override(&"font_size", 20)
 	skills_button.pressed.connect(func() -> void: skills_requested.emit())
 	row.add_child(skills_button)
+	skills_badge = UiKit.label("", 18, Color(0.08, 0.06, 0.02))
+	skills_badge.name = "SkillsBadge"
+	var badge_style: StyleBoxFlat = UiKit.panel_style(Palette.LIT)
+	badge_style.set_corner_radius_all(12)
+	badge_style.content_margin_left = 7.0
+	badge_style.content_margin_right = 7.0
+	badge_style.content_margin_top = 0.0
+	badge_style.content_margin_bottom = 0.0
+	skills_badge.add_theme_stylebox_override(&"normal", badge_style)
+	skills_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	skills_badge.visible = false
+	skills_button.add_child(skills_badge)
+	skills_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	skills_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	skills_badge.position += Vector2(6.0, -8.0)
 
 
 ## Pulls SimServer.get_weapon() into the widget.
@@ -84,6 +101,9 @@ func refresh() -> void:
 	fire_button.text = "TAP TARGET" if armed else "FIRE  X"
 	var points: int = int(_info.get("skill_points", 0))
 	skills_button.text = "SKILLS (%d)" % points if points > 0 else "SKILLS  K"
+	# M5.6: level-ups earn the points; the badge says one waits to be spent.
+	skills_badge.visible = points > 0
+	skills_badge.text = "+%d" % points
 
 
 func is_free_aim() -> bool:
@@ -144,18 +164,24 @@ static func change_text(change: Dictionary) -> String:
 	return "%s %s > %s" % [stat, num(float(change.get("before", 0.0))), num(float(change.get("after", 0.0)))]
 
 
-## Toast for a refused weapon command (CommandRejected with x = 14 FireWeapon
-## or 15 UnlockWeaponNode), "" for other commands.
-static func reject_text(command: int, reason: int) -> String:
-	if command == 14:
+## Toast for a refused weapon command, "" for other commands. Takes the names
+## the binding puts on CommandRejected events ("command", "reason": the
+## CommandType and RejectReason enumerators), so enum renumbering is harmless.
+static func reject_text(command: String, reason: String) -> String:
+	if command == "FireWeapon":
 		match reason:
-			13:
+			"NoWeapon":
 				return "No weapon picked"
-			12:
+			"ActiveNotReady":
 				return "Weapon reloading"
-			7:
+			"WrongPhase":
 				return "Weapons fire during a wave"
 		return "Can't fire now"
-	if command == 15:
-		return "Not enough skill points" if reason == 4 else "Unlock the node before it first"
+	if command == "UnlockWeaponNode":
+		match reason:
+			"Unaffordable":
+				return "Not enough skill points"
+			"NoWeapon":
+				return "No weapon picked"
+		return "Unlock the node before it first"
 	return ""

@@ -15,7 +15,7 @@ const NIGHT_SLOTS: Array[int] = [20, 21, 22, 23, 24]
 
 ## The shipped content with 5000 start stardust.
 func _rich_content() -> String:
-	_copy_dir("res://content", RICH_CONTENT)
+	ContentCopy.fresh_copy("res://content", RICH_CONTENT)  # wiped first
 	var planet_path: String = RICH_CONTENT + "/planets/medium.json"
 	var planet: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(planet_path))
 	planet["startStardust"] = 5000
@@ -23,13 +23,6 @@ func _rich_content() -> String:
 	return RICH_CONTENT
 
 
-func _copy_dir(from: String, to: String) -> void:
-	DirAccess.make_dir_recursive_absolute(to)
-	for file_name: String in DirAccess.get_files_at(from):
-		if file_name.ends_with(".json"):
-			_write(to.path_join(file_name), FileAccess.get_file_as_string(from.path_join(file_name)))
-	for dir_name: String in DirAccess.get_directories_at(from):
-		_copy_dir(from.path_join(dir_name), to.path_join(dir_name))
 
 
 func _write(path: String, text: String) -> void:

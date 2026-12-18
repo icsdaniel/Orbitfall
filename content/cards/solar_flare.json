@@ -1,0 +1,13 @@
+{
+  "id": "solar_flare",
+  "name": "Solar Flare",
+  "text": "Sun Lenses deal 50% more damage; panels earn 15% more.",
+  "weight": 12,
+  "maxStacks": 1,
+  "evolution": true,
+  "requires": { "cards": [{ "card": "solar_cells", "stacks": "max" }], "buildings": ["sun_lens"] },
+  "effects": [
+    { "stat": "damage", "mul": 1.5, "building": "sun_lens" },
+    { "stat": "income", "mul": 1.15, "kinds": ["panel"] }
+  ]
+}

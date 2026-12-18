@@ -1,0 +1,8 @@
+{
+  "id": "rapid_fire",
+  "name": "Rapid Fire",
+  "text": "Towers fire 5% faster.",
+  "weight": 10,
+  "maxStacks": 5,
+  "effects": [{ "stat": "fireRate", "mul": 1.05, "kinds": ["tower"] }]
+}

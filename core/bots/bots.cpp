@@ -415,7 +415,7 @@ struct Bot {
     World& w = world();
     const float drift = w.sun ? w.sun->speed * expectedWaveSeconds() : 0.0f;
     const float centre = wrapTau(w.sunBearing + 0.5f * drift);  // rotation stays near 0
-    const float half = 0.5f * litArc(w.planet->radius, w.sun->beamWidth);
+    const float half = 0.5f * litArc(w.planet->radius, w.beamWidth());
     // Panels the sun has left behind for good are sold (70% back).
     for (uint32_t i = 0; i < w.slotCount(); ++i) {
       const BuildingSlot& b = w.slots[i];
@@ -676,7 +676,7 @@ struct Bot {
   float litShare(float angle) {
     const World& w = world();
     const float drift = w.sun->speed * expectedWaveSeconds();
-    const float half = 0.5f * litArc(w.planet->radius, w.sun->beamWidth);
+    const float half = 0.5f * litArc(w.planet->radius, w.beamWidth());
     const float off = wrapPi(angle - w.sunBearing);  // ahead of the sun when positive
     if (std::fabs(drift) < 1.0e-4f) return std::fabs(off) <= half ? 1.0f : 0.0f;
     // Lit while the sun's travel so far is within `half` of `off`.
@@ -692,7 +692,7 @@ struct Bot {
   // furthest ahead of the sun first (they stay useful for later waves).
   void tendPanels(float ref, int want, bool buyNew) {
     World& w = world();
-    const float half = 0.5f * litArc(w.planet->radius, w.sun->beamWidth);
+    const float half = 0.5f * litArc(w.planet->radius, w.beamWidth());
     for (uint32_t i = 0; i < w.slotCount(); ++i) {
       if (w.slots[i].type != panel) continue;
       if (wrapPi(w.sunBearing - (w.slotAngle(i) + ref)) > half + 20.0f * kDeg) sell(i);
@@ -730,7 +730,7 @@ struct Bot {
     const uint32_t k = waveTableIndex();
     const float drift = w.sun->speed * expectedWaveSeconds();
     const float centre = wrapTau(w.sunBearing + 0.5f * drift);
-    const float half = 0.5f * litArc(w.planet->radius, w.sun->beamWidth);
+    const float half = 0.5f * litArc(w.planet->radius, w.beamWidth());
     const bool dim = w.waveSet->waves[w.waveIndex].lightMult < 1.0f;
 
     // M2.4: a lane that brings weak-point enemies gets a Lance right under
@@ -1078,7 +1078,7 @@ struct Bot {
     if (wLight > 0.0f) {
       const float rate = db.buildings[static_cast<size_t>(panel)].panelRate * w.sun->baseStrength * w.lightMult;
       for (float a : panelAngles) {
-        if (inBeam(radius, w.sun->beamWidth, w.sunBearing, a + rot)) light += rate;
+        if (inBeam(radius, w.beamWidth(), w.sunBearing, a + rot)) light += rate;
       }
     }
     float threat = 0.0f;
@@ -1257,6 +1257,24 @@ float weakPointRotateInput(const World& world) {
   return clampf((hint.turn > 0.0f ? speed : -speed) / p.rotMaxSpeed, -1.0f, 1.0f);
 }
 
+int pickCardChoice(const World& world) {
+  if (world.content == nullptr || world.cardOfferCount == 0) return 0;
+  // Evolution first, then a card that makes towers shoot harder, then the
+  // first (weighted) draw. Stats, never ids.
+  int best = 0, bestScore = -1;
+  for (int i = 0; i < world.cardOfferCount; ++i) {
+    const CardDef& card = world.content->cards[static_cast<size_t>(world.cardOffer[i])];
+    int score = card.evolution ? 2 : 0;
+    for (const CardEffect& fx : card.effects)
+      if (fx.stat == CardStat::Damage || fx.stat == CardStat::FireRate || fx.stat == CardStat::Range) score = score > 1 ? score : 1;
+    if (score > bestScore) {
+      best = i;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options) {
   SimConfig cfg;
   cfg.seed = options.seed;
@@ -1282,7 +1300,15 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
   while (w.phase != Phase::Won && w.phase != Phase::Lost && guard++ < 400000) {
     if (w.phase == Phase::Intermission) {
       if (w.waveIndex >= options.maxWaves) break;
-      if (!planned) {
+      if (planned && (w.cardOfferCount > 0 || w.pendingLevels > 0)) {
+        // M5.6: every bot takes its level-up cards (offers open on the first
+        // intermission tick) while it turns into place, before the wave.
+        bot.steer();
+        if (w.cardOfferCount > 0) {
+          const int choice = pickCardChoice(w);
+          sim.push(cmd::pickCard(sim.tick(), choice, w.cardOffer[choice]));
+        }
+      } else if (!planned) {
         bot.plan();
         planned = true;
         settle = 0;
@@ -1290,7 +1316,7 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
         // Turn into place (rotation is live between waves), then go.
         const float err = bot.steer();
         ++settle;
-        if ((std::fabs(err) < 1.5f * kDeg && settle > 2) || settle > 300) {
+        if (((std::fabs(err) < 1.5f * kDeg && settle > 2) || settle > 300)) {
           sim.push(cmd::startWave(sim.tick()));
           planned = false;
           if (options.trace) {
@@ -1303,6 +1329,10 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
                         w.waveIndex + 1, w.planetHp, w.stardust, bot.count(BuildingKind::Tower),
                         bot.count(BuildingKind::Panel), lit, bot.count(BuildingKind::Drill),
                         bot.count(BuildingKind::Cooler), w.instability, w.planetRotation / kDeg, w.sunBearing / kDeg);
+            std::printf("      level %u cards", w.level);  // M5.6
+            for (size_t c = 0; c < w.cardStacks.size(); ++c)
+              if (w.cardStacks[c] > 0) std::printf(" %s x%d", db.cards[c].id.c_str(), w.cardStacks[c]);
+            std::printf("\n");
           }
         }
       }
@@ -1360,6 +1390,7 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
           break;
         case EventType::BuildingSold: refunded += e.value; break;
         case EventType::DrillOverheated: ++r.overheats; break;  // M2.7
+        case EventType::CardPicked: ++r.cardsPicked; break;  // M5.6
         default: break;
       }
     }
@@ -1380,6 +1411,8 @@ RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options
   r.focusPoints = static_cast<uint32_t>(w.focus.size());  // M2.11
   for (uint32_t i = 0; i < w.enemyPlanetCount; ++i) r.planetsDestroyed += w.enemyPlanets[i].alive ? 0u : 1u;  // M4.4
   r.waveLoop = w.waveLoop;
+  r.level = w.level;  // M5.6
+  r.hpMax = w.planetHpMax;  // M5.6: cards may raise it
   r.hash = sim.hash();
   return r;
 }

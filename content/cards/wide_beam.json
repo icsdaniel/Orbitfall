@@ -1,0 +1,8 @@
+{
+  "id": "wide_beam",
+  "name": "Wide Beam",
+  "text": "The sun beam is 8% wider.",
+  "weight": 8,
+  "maxStacks": 3,
+  "effects": [{ "stat": "beamWidth", "mul": 1.08 }]
+}

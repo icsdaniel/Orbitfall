@@ -125,6 +125,8 @@ struct RunResult {
   uint32_t planetsDestroyed = 0;
   uint32_t waveLoop = 0;
   uint32_t wavesPlayed = 0;  // M4.7: waves started over the run, every loop counted (run length)
+  uint32_t level = 1;        // M5.6: level reached
+  uint32_t cardsPicked = 0;  // M5.6: level-up cards taken
   uint64_t hash = 0;
   // M3.1: most entities alive at once over the run (sizes the stress scenarios).
   uint32_t peakEnemies = 0, peakProjectiles = 0, peakFalling = 0;
@@ -155,6 +157,11 @@ struct RunOptions {
 // braking in time to stop on it; 0 when there is nothing to line up. For
 // scripted scenarios that drive the rotation themselves.
 float weakPointRotateInput(const World& world);
+
+// M5.6 card pick policy shared by every bot: the first evolution on offer,
+// else the first card raising a tower stat (damage, fire rate, range), else
+// the first card (offers are drawn by weight, so that is the weighted pick).
+int pickCardChoice(const World& world);
 
 // Plays one run to the end (or `maxWaves`) and reports what happened.
 RunResult play(const ContentDB& db, Strategy strategy, const RunOptions& options);

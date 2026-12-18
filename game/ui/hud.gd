@@ -51,6 +51,11 @@ var quick_bar: QuickBar
 ## M5.1: the run's weapon (FIRE, charges, SKILLS) and its skill tree.
 var weapon_hud: WeaponHud
 var skill_tree: SkillTreePanel
+## M5.6: XP bar (with LEVEL UP while an offer waits) and the pick-1-of-3 card panel.
+var xp_bar: XpBar
+var card_panel: CardPanel
+var _cards_hidden: bool = false  # the player chose LATER (or a wave started) for this offer
+var _cards_phase: int = -1
 
 var _stardust: Label
 var _income: Label
@@ -195,6 +200,13 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	codex.build_from(sim)
 	_pin(codex, 0.5, 0.5, Vector2.ZERO, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH)
 
+	card_panel = CardPanel.new()  # M5.6: over the HUD, under the end screen
+	card_panel.card_chosen.connect(pick_card)
+	card_panel.dismissed.connect(func() -> void: _cards_hidden = true)
+	root.add_child(card_panel)
+	_interactive.append(card_panel)
+	xp_bar.reopen_requested.connect(func() -> void: _cards_hidden = false)
+
 	end_screen = EndScreen.new()
 	end_screen.restart_requested.connect(func() -> void: restart_requested.emit())
 	end_screen.continue_requested.connect(func() -> void: continue_requested.emit())
@@ -240,6 +252,7 @@ func refresh() -> void:
 	if view_button.text != view_text:
 		view_button.text = view_text
 	_refresh_map_card()
+	_refresh_cards(phase)  # M5.6
 	build_menu.set_stardust(stardust)
 	if _toast_seconds <= 0.0:
 		if phase == PHASE_INTERMISSION:
@@ -250,6 +263,36 @@ func refresh() -> void:
 				if scale < 0.995 else "Wave %d" % (wave_index + 1))
 		else:
 			_set_text(_hint, "")
+
+
+## M5.6: the XP bar and the card panel. A new offer opens the panel; LATER, or
+## the wave starting, hides it (the offer stays open and pickable: LEVEL UP).
+func _refresh_cards(phase: int) -> void:
+	if not sim.has_method(&"get_level_state"):
+		xp_bar.visible = false
+		card_panel.visible = false
+		return
+	var state: Dictionary = sim.get_level_state()
+	var offer: Array = state.get("offer", [])
+	if phase != _cards_phase:
+		if phase == PHASE_WAVE and _cards_phase == PHASE_INTERMISSION:
+			_cards_hidden = true
+		elif phase == PHASE_INTERMISSION:
+			_cards_hidden = false  # a leftover offer shows again between waves
+		_cards_phase = phase
+	var before: String = card_panel.offer_key()
+	card_panel.set_offer(offer, int(state.get("pending", 0)))
+	if card_panel.offer_key() != before and not offer.is_empty() and phase == PHASE_INTERMISSION:
+		_cards_hidden = false  # a fresh offer between waves shows itself
+	var show: bool = not offer.is_empty() and not _cards_hidden and phase != PHASE_WON and phase != PHASE_LOST
+	card_panel.visible = show
+	xp_bar.show_state(state, not offer.is_empty() and not show and phase != PHASE_WON and phase != PHASE_LOST)
+
+
+## M5.6: PickCard for `choice` of the open offer.
+func pick_card(choice: int) -> void:
+	if sim != null and sim.has_method(&"pick_card"):
+		sim.pick_card(choice)
 
 
 ## M4.1: the selected enemy planet's card, in Map only.
@@ -516,6 +559,9 @@ func _build_top_bar() -> void:
 	instability = InstabilityMeter.new()
 	instability.name = "Instability"
 	box.add_child(instability)
+	xp_bar = XpBar.new()  # M5.6
+	box.add_child(xp_bar)
+	_interactive.append(xp_bar.level_up)
 	_hp_text = UiKit.label("HP", 20)
 	_hp_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

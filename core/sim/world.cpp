@@ -2,6 +2,7 @@
 
 #include "sim/hash.h"
 #include "sim/mathx.h"
+#include "systems/cards.h"
 #include "systems/sectors.h"
 #include "systems/sun.h"
 #include "systems/waves.h"
@@ -118,6 +119,16 @@ void initWorld(World& world, const SimConfig& config) {
   world.endless = false;
   world.enemyToughness = 1.0f;
   world.weapon = WeaponState();  // M5.1
+  // M5.6 XP and cards: the offers draw from a stream of their own.
+  world.xp = 0.0f;
+  world.level = 1;
+  world.pendingLevels = 0;
+  world.cardOfferCount = 0;
+  for (int16_t& o : world.cardOffer) o = -1;
+  world.cardStacks.assign(config.content ? config.content->cards.size() : 0, 0);
+  world.cardUnlocked.assign(world.cardStacks.size(), 0);
+  world.cardRng.seed(config.seed ^ 0xCA4D5EEDu);
+  recomputeCardMods(world);
   world.commandsApplied = 0;
   world.commandDigest = 0;
   // Re-reserve only when the capacity changes, so a restart does not allocate.
@@ -266,6 +277,16 @@ uint64_t hashWorld(const World& world) {
     }
   }
   hashWeapon(world, h);  // M5.1
+  // M5.6 XP and cards.
+  h.add(world.xp);
+  h.add(world.level);
+  h.add(world.pendingLevels);
+  h.add(world.cardOfferCount);
+  for (const int16_t o : world.cardOffer) h.add(o);
+  h.array(world.cardStacks.data(), world.cardStacks.size());
+  h.array(world.cardUnlocked.data(), world.cardUnlocked.size());
+  h.array(world.cardRng.s, 4);
+  h.add(world.planetHpMax);
   if (world.waveLoop > 0 || world.endless) {
     h.add(world.waveLoop);
     h.add(world.endless);

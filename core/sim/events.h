@@ -48,6 +48,11 @@ enum class EventType : uint8_t {
   WeaponFired,         // a = weapon, b = enemy type hit (-1 = none), x/y = end of the shot, value = damage dealt
   WeaponNodeUnlocked,  // a = branch, b = node, x = weapon, value = skill points left
   SkillPointsGranted,  // a = unspent points, b = granted over the run, value = points just granted
+  // M5.6 XP and cards (systems/cards.h):
+  LevelUp,       // a = new level, b = skill points earned by it (M5.1 hook), value = XP to the next level
+  CardOffered,   // a = cards on offer, b = level-ups still queued
+  CardPicked,    // a = card index, b = stacks held now
+  CardUnlocked,  // a = card index (its prerequisites were met: evolutions enter the draw)
   Count
 };
 
@@ -68,6 +73,8 @@ enum class RejectReason : int32_t {
   UpgradeBlocked,   // M2.2: no such path, top tier reached, or capped by the other path
   ActiveNotReady,   // M2.6: the active ability is running or cooling down
   NoWeapon,         // M5.1: a weapon command before a weapon was picked
+  NoCardOffer,      // M5.6: PickCard with no offer open
+  InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer
 };
 
 // Generic payload; each emitting system documents which fields it fills.

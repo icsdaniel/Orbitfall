@@ -101,6 +101,12 @@ constexpr Named<WeaponAim> kWeaponAims[] = {{"mount", WeaponAim::Mount}, {"free"
 constexpr Named<WeaponStat> kWeaponStats[] = {
     {"damage", WeaponStat::Damage}, {"cooldown", WeaponStat::Cooldown}, {"charges", WeaponStat::Charges},
     {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash}};
+// M5.6: stats a level-up card may modify.
+constexpr Named<CardStat> kCardStats[] = {
+    {"damage", CardStat::Damage},       {"fireRate", CardStat::FireRate},
+    {"range", CardStat::Range},         {"income", CardStat::Income},
+    {"beamWidth", CardStat::BeamWidth}, {"planetHp", CardStat::PlanetHp},
+    {"stardust", CardStat::Stardust}};
 constexpr Named<uint32_t> kTraits[] = {
     {"camo", kTraitCamo},         {"armored", kTraitArmored},
     {"shielded", kTraitShielded}, {"fast", kTraitFast},
@@ -318,6 +324,12 @@ struct PendingSpawn {
   bool fromPlanet = false;  // M4.3: a budget filled from the lane's enemy planet table
   bool boss = false;        // M4.5: the boss of the lane's enemy planet
 };
+struct PendingCard {  // M5.6
+  std::string where;
+  std::vector<std::string> effectBuildings;  // per effect, "" = by kinds
+  std::vector<std::pair<std::string, int>> needCards;  // id, stacks (-1 = that card's max)
+  std::vector<std::string> needBuildings;
+};
 struct PendingSector {  // M4.2
   std::string planet, lane;
 };
@@ -342,6 +354,7 @@ struct Loader {
   std::vector<std::string> pendingPlanetBoss;           // M4.5: per enemy planet, its boss id
   std::vector<std::vector<std::pair<std::string, int>>> pendingBigLaunch;  // M4.6: per enemy planet
   std::vector<PendingWaveSet> pendingWaveSets;
+  std::vector<PendingCard> pendingCards;  // M5.6
   std::vector<std::string> buildingWhere;
 
   explicit Loader(std::vector<std::string>& errs) : errors(errs) {}
@@ -403,6 +416,7 @@ struct Loader {
         en.num("countMultPerLoop", r.endless.countMultPerLoop, Range{1.0, false, 10.0});
       }
     }
+    if (o.has("xp")) read_xp(o.object("xp"), r.xp);  // M5.6
     if (o.has("enrage")) {  // M4.7 { "afterWaves", "countMultPerWave", "toughnessMultPerWave" }
       const Obj en = o.object("enrage");
       if (en.valid()) {
@@ -420,6 +434,110 @@ struct Loader {
         if (wr.has("minCooldown")) wr.num("minCooldown", r.weapons.minCooldown, kPositive);
       }
     }
+  }
+
+  // M5.6 "xp": { "killMult", "planetKill", "toNext": [xp, ...], "growth",
+  // }. Skill points per level-up are rules.weapons.skillPointEveryLevels (M5.1).
+  void read_xp(const Obj& o, XpRulesDef& d) {
+    if (!o.valid()) return;
+    if (o.has("killMult")) o.num("killMult", d.killMult, kNonNeg);
+    if (o.has("planetKill")) o.num("planetKill", d.planetKill, kNonNeg);
+    if (o.has("growth")) o.num("growth", d.growth, Range{1.0, false, 10.0});
+    const Value* list = o.array("toNext");
+    if (list == nullptr) return;
+    if (list->array.empty()) o.field_error("toNext", "must not be empty");
+    for (const Value& v : list->array) {
+      if (!v.is_number()) {
+        o.field_error("toNext", "each step must be a number of XP");
+        continue;
+      }
+      if (!o.check_range("toNext", v.number, kPositive)) continue;
+      d.toNext.push_back(static_cast<float>(v.number));
+    }
+  }
+
+  // M5.6: content/cards/<id>.json.
+  void read_card(const Obj& o, const std::string& stem) {
+    CardDef c;
+    if (!read_id(o, stem, db.cardIds, db.cards.size(), c.id)) return;
+    o.str("name", c.name);
+    o.str("text", c.text);
+    o.num("weight", c.weight, kPositive);
+    o.integer("maxStacks", c.maxStacks, Range{0.0, false, static_cast<double>(kMaxCardStacks)});
+    if (o.has("evolution")) o.boolean("evolution", c.evolution);
+    PendingCard pc;
+    pc.where = o.where();
+    if (const Value* list = o.array("effects")) {
+      if (list->array.empty()) o.field_error("effects", "must not be empty");
+      for (size_t i = 0; i < list->array.size(); ++i) {
+        const Obj e = o.element("effects", *list, i);
+        if (!e.valid()) continue;
+        CardEffect fx;
+        const bool statOk = e.named("stat", kCardStats, fx.stat);
+        const bool buildingStat = fx.stat == CardStat::Damage || fx.stat == CardStat::FireRate ||
+                                  fx.stat == CardStat::Range || fx.stat == CardStat::Income;
+        const bool mul = buildingStat || fx.stat == CardStat::BeamWidth;
+        if (statOk) {
+          // Multipliers stay within [0.5, 3] per stack; a card never removes a stat.
+          if (mul) e.num("mul", fx.value, Range{0.5, false, 3.0});
+          else e.num("add", fx.value, Range{-1000.0, false, 1000.0});
+          fx.op = mul ? ModOp::Mul : ModOp::Add;
+          if (e.has(mul ? "add" : "mul"))
+            e.field_error(mul ? "add" : "mul", std::string("this stat takes '") + (mul ? "mul" : "add") + "'");
+        }
+        std::string building;
+        if (e.has("kinds") || e.has("building")) {
+          if (statOk && !buildingStat) e.error("'kinds' / 'building' only apply to building stats");
+          if (e.has("building")) e.str("building", building);
+          if (e.has("kinds")) {
+            fx.kinds = 0;
+            if (const Value* kinds = e.array("kinds")) {
+              for (const Value& k : kinds->array) {
+                BuildingKind kind;
+                if (!k.is_string() || !lookup_named(kBuildingKinds, k.string, kind)) {
+                  e.field_error("kinds", "unknown kind (expected one of: " + names_of(kBuildingKinds) + ")");
+                  continue;
+                }
+                fx.kinds |= 1u << static_cast<uint32_t>(kind);
+              }
+            }
+          }
+        }
+        c.effects.push_back(fx);
+        pc.effectBuildings.push_back(building);
+      }
+    }
+    if (o.has("requires")) {
+      const Obj r = o.object("requires");
+      if (r.valid()) {
+        if (r.has("cards")) {
+          if (const Value* list = r.array("cards")) {
+            for (size_t i = 0; i < list->array.size(); ++i) {
+              const Obj e = r.element("cards", *list, i);
+              if (!e.valid()) continue;
+              std::string id;
+              e.str("card", id);
+              int stacks = -1;  // "max"
+              const Value* sv = &list->array[i];
+              const Value* f = sv->find("stacks");
+              if (f != nullptr && !(f->is_string() && f->string == "max"))
+                e.integer("stacks", stacks, Range{1.0, false, static_cast<double>(kMaxCardStacks)});
+              pc.needCards.emplace_back(id, stacks);
+            }
+          }
+        }
+        if (r.has("buildings")) {
+          if (const Value* list = r.array("buildings")) {
+            for (const Value& b : list->array) {
+              if (b.is_string()) pc.needBuildings.push_back(b.string);
+              else r.field_error("buildings", "must be a list of building ids");
+            }
+          }
+        }
+      }
+    }
+    pendingCards.push_back(std::move(pc));
+    db.cards.push_back(std::move(c));
   }
 
   // M2.11 "aim": { "offsetsDeg": [-60, -30, 0, 30, 60], "reaimCostFrac",
@@ -901,6 +1019,8 @@ struct Loader {
       o.error("missing field 'landDamagePerLayer' (or 'landDamage')");
     }
     o.num("bounty", e.bounty, kNonNeg);
+    e.xp = e.bounty;  // M5.6: XP defaults to the bounty
+    if (o.has("xp")) o.num("xp", e.xp, kNonNeg);
     o.boolean("shadowCaster", e.shadowCaster);
     if (o.has("hpBar")) o.boolean("hpBar", e.hpBar);
     if (const Value* t = o.array("traits")) {
@@ -1348,6 +1468,69 @@ struct Loader {
 
   void err(const std::string& where, const std::string& msg) { errors.push_back(where + ": " + msg); }
 
+  // M5.6: card references by id; an evolution must have prerequisites, and
+  // the prerequisite graph must not loop.
+  void resolve_cards() {
+    if (db.cards.size() > kMaxCards) errors.push_back("cards/: at most " + std::to_string(kMaxCards) + " cards");
+    for (size_t i = 0; i < db.cards.size(); ++i) {
+      CardDef& c = db.cards[i];
+      const PendingCard& pc = pendingCards[i];
+      for (size_t k = 0; k < c.effects.size() && k < pc.effectBuildings.size(); ++k) {
+        const std::string& id = pc.effectBuildings[k];
+        if (id.empty()) continue;
+        c.effects[k].building = db.building_index(id);
+        if (c.effects[k].building == kNoIndex) err(pc.where, "'effects': unknown building id '" + id + "'");
+      }
+      for (const auto& need : pc.needCards) {
+        CardDef::Need n;
+        n.card = db.card_index(need.first);
+        if (n.card == kNoIndex) {
+          err(pc.where, "'requires': unknown card id '" + need.first + "'");
+          continue;
+        }
+        if (n.card == static_cast<int>(i)) err(pc.where, "'requires': a card cannot require itself");
+        n.stacks = need.second;
+        c.requiresCards.push_back(n);
+      }
+      for (const std::string& id : pc.needBuildings) {
+        const int b = db.building_index(id);
+        if (b == kNoIndex) err(pc.where, "'requires': unknown building id '" + id + "'");
+        else c.requiresBuildings.push_back(b);
+      }
+      if (c.evolution && !c.hasRequirements()) err(pc.where, "'evolution': an evolution needs 'requires'");
+    }
+    // "max" resolves after every card is known; a required stack count must be reachable.
+    for (size_t i = 0; i < db.cards.size(); ++i) {
+      for (CardDef::Need& n : db.cards[i].requiresCards) {
+        const int max = db.cards[static_cast<size_t>(n.card)].maxStacks;
+        if (n.stacks < 0) {
+          if (max == 0) err(pendingCards[i].where, "'requires': 'max' of a card with unlimited stacks");
+          n.stacks = max > 0 ? max : 1;
+        } else if (max > 0 && n.stacks > max) {
+          err(pendingCards[i].where, "'requires': more stacks than '" + db.cards[static_cast<size_t>(n.card)].id + "' allows");
+        }
+      }
+    }
+    // Loops: follow the requirement graph from every card (cards are few).
+    for (size_t i = 0; i < db.cards.size(); ++i) {
+      std::vector<int> stack{static_cast<int>(i)};
+      std::vector<uint8_t> seen(db.cards.size(), 0);
+      bool loop = false;
+      while (!stack.empty() && !loop) {
+        const int c = stack.back();
+        stack.pop_back();
+        for (const CardDef::Need& n : db.cards[static_cast<size_t>(c)].requiresCards) {
+          if (n.card == static_cast<int>(i)) loop = true;
+          if (!seen[static_cast<size_t>(n.card)]) {
+            seen[static_cast<size_t>(n.card)] = 1;
+            stack.push_back(n.card);
+          }
+        }
+      }
+      if (loop) err(pendingCards[i].where, "'requires': prerequisites loop back to this card");
+    }
+  }
+
   void resolve() {
     const float floor = db.rules.minDamageMult;
     const std::string floorMsg = " is below the damage multiplier floor " + fmt(floor) +
@@ -1651,6 +1834,8 @@ struct Loader {
       }
     }
 
+    resolve_cards();  // M5.6
+
     if (!haveRules) errors.push_back("rules.json: missing file");
     if (db.planets.empty()) errors.push_back("planets/: no planet defined");
     if (db.suns.empty()) errors.push_back("sun/: no sun defined");
@@ -1728,6 +1913,8 @@ bool load_content_from_strings(const std::map<std::string, std::string>& files, 
       loader.read_enemy_planet(o, stem);
     } else if (category == "weapons") {  // M5.1
       loader.read_weapon(o, stem);
+    } else if (category == "cards") {  // M5.6
+      loader.read_card(o, stem);
     } else {
       errors.push_back(kv.first + ": unknown content category '" + category + "'");
     }

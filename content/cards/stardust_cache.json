@@ -1,0 +1,8 @@
+{
+  "id": "stardust_cache",
+  "name": "Stardust Cache",
+  "text": "+40 stardust now.",
+  "weight": 4,
+  "maxStacks": 0,
+  "effects": [{ "stat": "stardust", "add": 40 }]
+}

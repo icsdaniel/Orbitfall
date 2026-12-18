@@ -54,10 +54,29 @@ const char* const kEventNames[] = {
     "ChildrenLaunched",      // M4.5
     "EnemyMoonDestroyed",    // M4.6
     "ActivePulse",           // M5.3
-    "WeaponSelected", "WeaponFired", "WeaponNodeUnlocked", "SkillPointsGranted"};  // M5.1
+    "WeaponSelected", "WeaponFired", "WeaponNodeUnlocked", "SkillPointsGranted",  // M5.1
+    "LevelUp", "CardOffered", "CardPicked", "CardUnlocked"};  // M5.6
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
+// Indexed by orbitfall::CommandType and RejectReason: CommandRejected events
+// carry them as "command" / "reason" so GDScript never matches raw numbers.
+const char* const kCommandNames[] = {
+    "None", "RotateInput", "PlaceBuilding", "SellBuilding", "SetAim", "SetTargeting", "StartWave",
+    "SetTimeScale", "UpgradeBuilding", "ActivateBuilding", "DebugDamageEnemyPlanet", "ScoutEnemyPlanet",
+    "ContinueEndless",
+    "SelectWeapon", "FireWeapon", "UnlockWeaponNode", "DebugGrantSkillPoints",  // M5.1
+    "PickCard"};  // M5.6
+constexpr int kCommandNameCount = static_cast<int>(sizeof(kCommandNames) / sizeof(kCommandNames[0]));
+static_assert(kCommandNameCount == static_cast<int>(orbitfall::CommandType::Count), "command name table out of date");
+const char* const kRejectNames[] = {
+    "None", "InvalidSlot", "InvalidBuilding", "Occupied", "Unaffordable", "EmptySlot", "NotAllowed",
+    "WrongPhase", "NoFoundation", "WrongLayer", "SupportsElevated", "UpgradeBlocked", "ActiveNotReady",
+    "NoWeapon",                      // M5.1
+    "NoCardOffer", "InvalidChoice"};  // M5.6
+constexpr int kRejectNameCount = static_cast<int>(sizeof(kRejectNames) / sizeof(kRejectNames[0]));
+static_assert(static_cast<int>(orbitfall::RejectReason::InvalidChoice) == kRejectNameCount - 1,
+              "reject name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::BuildingUpgraded) == 13, "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::ShieldOnline) == 18, "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::DrillRestarted) == 21, "event name table out of date");
@@ -241,6 +260,9 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_siege_hint"), &SimServer::get_siege_hint);
   ClassDB::bind_method(D_METHOD("get_siege_shells"), &SimServer::get_siege_shells);
   ClassDB::bind_method(D_METHOD("continue_endless"), &SimServer::continue_endless);
+  ClassDB::bind_method(D_METHOD("pick_card", "choice"), &SimServer::pick_card);  // M5.6
+  ClassDB::bind_method(D_METHOD("get_level_state"), &SimServer::get_level_state);
+  ClassDB::bind_method(D_METHOD("get_card_defs"), &SimServer::get_card_defs);
   ClassDB::bind_method(D_METHOD("get_wave_loop"), &SimServer::get_wave_loop);
   ClassDB::bind_method(D_METHOD("get_enrage"), &SimServer::get_enrage);  // M4.7
   ClassDB::bind_method(D_METHOD("is_endless"), &SimServer::is_endless);
@@ -1269,6 +1291,66 @@ TypedArray<Dictionary> SimServer::get_weapon_tree() const {
 }
 // ---- end M5.1 ------------------------------------------------------------------
 
+// --- M5.6 XP and cards ---
+void SimServer::pick_card(int64_t choice) {
+  // The card shown at that place now guards against a stale pick (InvalidChoice).
+  const int32_t expect = choice >= 0 && choice < curr_->cardOfferCount ? curr_->cardOffer[choice] : -1;
+  queue(orbitfall::cmd::pickCard(0, static_cast<int32_t>(choice), expect));
+}
+
+Dictionary SimServer::card_dict(int index) const {
+  Dictionary d;
+  if (!contentLoaded_ || index < 0 || static_cast<size_t>(index) >= content_.cards.size()) return d;
+  const orbitfall::CardDef& c = content_.cards[static_cast<size_t>(index)];
+  d["index"] = static_cast<int64_t>(index);
+  d["id"] = String(c.id.c_str());
+  d["name"] = String::utf8(c.name.c_str());
+  d["text"] = String::utf8(c.text.c_str());
+  d["weight"] = c.weight;
+  d["max_stacks"] = static_cast<int64_t>(c.maxStacks);
+  d["evolution"] = c.evolution;
+  const size_t i = static_cast<size_t>(index);
+  d["stacks"] = static_cast<int64_t>(i < curr_->cardStacks.size() ? curr_->cardStacks[i] : 0);
+  d["unlocked"] = !c.hasRequirements() || (i < curr_->cardUnlocked.size() && curr_->cardUnlocked[i] != 0);
+  PackedStringArray needs;  // "Rapid Fire 5/5", "Gatling built"
+  for (const orbitfall::CardDef::Need& n : c.requiresCards) {
+    const orbitfall::CardDef& o = content_.cards[static_cast<size_t>(n.card)];
+    needs.push_back(String::utf8(o.name.c_str()) + " x" + String::num_int64(n.stacks));
+  }
+  for (int b : c.requiresBuildings) {
+    const orbitfall::BuildingDef& o = content_.buildings[static_cast<size_t>(b)];
+    needs.push_back(String::utf8(o.name.c_str()) + " built");
+  }
+  d["requires"] = needs;
+  return d;
+}
+
+Dictionary SimServer::get_level_state() const {
+  const orbitfall_binding::Snapshot& s = *curr_;
+  Dictionary d;
+  d["level"] = static_cast<int64_t>(s.level);
+  d["xp"] = s.xp;
+  d["xp_to_next"] = s.xpToNext;
+  d["xp_frac"] = s.xpToNext > 0.0f ? (s.xp < s.xpToNext ? s.xp / s.xpToNext : 1.0f) : 0.0f;
+  d["pending"] = static_cast<int64_t>(s.pendingLevels);  // level-ups not offered yet
+  d["skill_points"] = static_cast<int64_t>(s.weapon.skillPoints);  // M5.1 holds them
+  Array offer;
+  for (int i = 0; i < s.cardOfferCount; ++i) {
+    Dictionary c = card_dict(s.cardOffer[i]);
+    c["choice"] = static_cast<int64_t>(i);
+    offer.push_back(c);
+  }
+  d["offer"] = offer;
+  return d;
+}
+
+TypedArray<Dictionary> SimServer::get_card_defs() const {
+  TypedArray<Dictionary> out;
+  if (!contentLoaded_) return out;
+  for (size_t i = 0; i < content_.cards.size(); ++i) out.push_back(card_dict(static_cast<int>(i)));
+  return out;
+}
+
 void SimServer::debug_damage_enemy_planet(int64_t index, float amount) {
   queue(orbitfall::cmd::debugDamageEnemyPlanet(0, static_cast<int32_t>(index), amount));
 }
@@ -1866,6 +1948,11 @@ TypedArray<Dictionary> SimServer::drain_events() {
     d["x"] = e.x;
     d["y"] = e.y;
     d["value"] = e.value;
+    if (e.type == orbitfall::EventType::CommandRejected) {
+      const int command = static_cast<int>(e.x);
+      d["command"] = String(command >= 0 && command < kCommandNameCount ? kCommandNames[command] : "Unknown");
+      d["reason"] = String(e.b >= 0 && e.b < kRejectNameCount ? kRejectNames[e.b] : "Unknown");
+    }
     out.push_back(d);
   }
   return out;

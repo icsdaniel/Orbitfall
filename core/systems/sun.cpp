@@ -51,7 +51,7 @@ void sunlight(World& world, float dt) {
   world.beamDimming = sectorDimming(world);  // M4.2: each living enemy planet dims the sun
   world.beamStrength = world.sun->baseStrength * world.lightMult * world.beamDimming;
 
-  const float radius = world.planet->radius, width = world.sun->beamWidth;
+  const float radius = world.planet->radius, width = world.beamWidth();
   const float sx = std::cos(world.sunBearing), sy = std::sin(world.sunBearing);
 
   // Shadows (M1.8): one interval per shadow caster, merged.

@@ -1,0 +1,8 @@
+{
+  "id": "heavy_rounds",
+  "name": "Heavy Rounds",
+  "text": "Towers deal 5% more damage.",
+  "weight": 10,
+  "maxStacks": 5,
+  "effects": [{ "stat": "damage", "mul": 1.05, "kinds": ["tower"] }]
+}
