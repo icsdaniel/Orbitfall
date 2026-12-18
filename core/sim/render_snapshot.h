@@ -30,6 +30,7 @@ struct RenderParams {
   const float* enemyColors = nullptr;
   // Placeholder projectile look, indexed by ProjectileKind (dot, shell).
   float projectileRadius[2] = {2.0f, 4.0f};
+  float weaponShotScale = 3.5f;  // M5.2: player weapon shots (Slingshot stones) x the bullet radius
   float projectileColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
   // M2.10: optional RGBA per falling definition (content order); nullptr = white.
   const float* fallingColors = nullptr;

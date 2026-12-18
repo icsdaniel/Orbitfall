@@ -233,3 +233,108 @@ func test_rotate_command_turns_the_planet() -> void:
 	sim.step_ticks(30)
 	assert_float(sim.get_planet_rotation()).is_greater(0.5)
 	assert_float(sim.get_planet_angular_velocity()).is_equal_approx(deg_to_rad(90.0), 0.01)
+
+
+# --- M5.2 slingshot pull vs grab-to-spin -------------------------------------
+
+## Drags one finger from `a` to `b` in `steps` frames and releases it there.
+func _line_drag(router: InputRouter, a: Vector2, b: Vector2, steps: int = 10) -> void:
+	router.handle_event(touch(0, a, true))
+	for i: int in steps:
+		router.handle_event(drag(0, a.lerp(b, float(i + 1) / float(steps))))
+		router.advance(1.0 / 60.0)
+	router.handle_event(touch(0, b, false))
+
+
+func _pull_router(sim: MockSimServer, enabled: bool) -> InputRouter:
+	var router: InputRouter = make_router(sim)
+	router.pull_enabled = func() -> bool: return enabled
+	return router
+
+
+func test_pull_from_the_core_fires_with_power_and_never_spins() -> void:
+	var sim: MockSimServer = make_sim()
+	var router: InputRouter = _pull_router(sim, true)
+	var powers: Array[float] = []
+	var released: Array[float] = []
+	router.pull_changed.connect(func(p: float, _pos: Vector2) -> void: powers.append(p))
+	router.pull_released.connect(func(p: float) -> void: released.append(p))
+	var c: Vector2 = router.planet_centre
+	var full: float = maxf(router.pull_full_px, router.planet_radius_px)
+	# Half a full pull, straight down from the centre.
+	router.handle_event(touch(0, c, true))
+	for i: int in 10:
+		router.handle_event(drag(0, c + Vector2(0.0, full * 0.05 * float(i + 1))))
+		router.advance(1.0 / 60.0)
+		if i == 9:
+			assert_bool(router.pulling).is_true()
+	assert_float(powers[-1]).is_equal_approx(0.5, 0.01)
+	# The power rises with the pull (the preview follows it).
+	for i: int in powers.size() - 1:
+		assert_float(powers[i + 1]).is_greater_equal(powers[i])
+	router.handle_event(touch(0, c + Vector2(0.0, full * 0.5), false))
+	assert_bool(router.pulling).is_false()
+	var fires: Array[Array] = sim.calls_to(&"fire_weapon")
+	assert_int(fires.size()).is_equal(1)
+	assert_float(float(fires[0][1])).is_equal_approx(0.5, 0.01)
+	assert_array(released).has_size(1)
+	assert_bool(sim.calls_to(&"rotate_input").is_empty() or absf(last_rotate(sim)) < 0.001).is_true()
+	# A pull past full length is capped at 1; mouse drags arrive as the same
+	# touch events (emulate_touch_from_mouse), so this is the mouse path too.
+	_line_drag(router, c + Vector2(10.0, 10.0), c + Vector2(10.0, 10.0 + full * 2.0))
+	assert_float(float(sim.calls_to(&"fire_weapon")[-1][1])).is_equal(1.0)
+
+
+func test_a_drag_from_outside_the_core_still_spins_and_never_fires() -> void:
+	var sim: MockSimServer = make_sim()
+	var router: InputRouter = _pull_router(sim, true)
+	assert_bool(router.in_pull_zone(router.planet_centre + Vector2(250.0, 0.0))).is_false()
+	_circle_drag(router, 250.0, 0.0, deg_to_rad(45.0), 15, 1.0 / 60.0)
+	assert_bool(router.pulling).is_false()
+	assert_float(last_rotate(sim)).is_greater(0.1)
+	router.handle_event(touch(0, router.planet_centre + Vector2.from_angle(deg_to_rad(45.0)) * 250.0, false))
+	assert_array(sim.calls_to(&"fire_weapon")).is_empty()
+
+
+func test_core_drag_spins_when_no_pull_weapon_is_armed() -> void:
+	var sim: MockSimServer = make_sim()
+	var router: InputRouter = _pull_router(sim, false)
+	var c: Vector2 = router.planet_centre
+	router.handle_event(touch(0, c, true))
+	for i: int in 10:
+		router.handle_event(drag(0, c + Vector2(float(i + 1) * 6.0, 0.0)))
+		router.advance(1.0 / 60.0)
+	assert_bool(router.pulling).is_false()
+	assert_float(last_rotate(sim)).is_greater(0.0)
+	router.handle_event(touch(0, c + Vector2(60.0, 0.0), false))
+	assert_array(sim.calls_to(&"fire_weapon")).is_empty()
+
+
+func test_a_short_pull_a_core_tap_and_a_second_finger_do_not_fire() -> void:
+	var sim: MockSimServer = make_sim()
+	var router: InputRouter = _pull_router(sim, true)
+	_wire(router)
+	var cancelled: Array[int] = [0]
+	router.pull_cancelled.connect(func() -> void: cancelled[0] += 1)
+	var c: Vector2 = router.planet_centre
+	# Pulled out and slid back to the core: cancelled.
+	router.handle_event(touch(0, c, true))
+	router.handle_event(drag(0, c + Vector2(0.0, 120.0)))
+	router.handle_event(drag(0, c + Vector2(0.0, 5.0)))
+	router.handle_event(touch(0, c + Vector2(0.0, 5.0), false))
+	assert_int(cancelled[0]).is_equal(1)
+	# A tap on the core is still a tap.
+	router.advance(1.0)
+	tap(router, c)
+	assert_int(_taps.size()).is_equal(1)
+	# A second finger turns the pull into a pinch.
+	router.advance(1.0)
+	router.handle_event(touch(0, c, true))
+	router.handle_event(drag(0, c + Vector2(0.0, 120.0)))
+	assert_bool(router.pulling).is_true()
+	router.handle_event(touch(1, c + Vector2(300.0, 0.0), true))
+	assert_bool(router.pulling).is_false()
+	assert_int(cancelled[0]).is_equal(2)
+	router.handle_event(touch(1, c + Vector2(300.0, 0.0), false))
+	router.handle_event(touch(0, c + Vector2(0.0, 120.0), false))
+	assert_array(sim.calls_to(&"fire_weapon")).is_empty()

@@ -264,6 +264,11 @@ func rotate_input(v: float) -> void:
 	_rot_input = clampf(v, -1.0, 1.0)
 
 
+## M5.2: records the call only (the mock has no weapons).
+func fire_weapon(bearing: float = 0.0, power: float = 1.0) -> void:
+	_record(&"fire_weapon", [bearing, power])
+
+
 func place_building(slot: int, building: int, aim_offset: float = 0.0, layer: int = 0) -> void:
 	# The M1 three-argument form is recorded as it was called.
 	_record(&"place_building",

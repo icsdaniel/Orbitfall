@@ -21,7 +21,8 @@ extends Node2D
 ## M5.1: a loadout panel (the weapon) follows the planet picker; --weapon=ID picks
 ## the weapon without it (web: ?weapon=ID), --loadout shows it even when the picker
 ## is skipped, --skills opens the skill tree, --skill-points=N grants N (debug),
-## --fire presses FIRE once just before a --screenshot.
+## --fire presses FIRE once just before a --screenshot; --pull=P (M5.2) holds a
+## slingshot pull preview of power P.
 ## M5.4: the loadout's second section is the planet ability; --ability=ID picks it
 ## without the loadout (web: ?ability=ID), --ability-fire fires it a few frames
 ## before a --screenshot; --loadout-ability opens the loadout on its ability section.
@@ -118,6 +119,7 @@ var weapon_id: String = ""
 var loadout: LoadoutPanel
 var weapon_view: WeaponView
 var _loadout_arg: bool = false
+var _pull_arg: float = -1.0  # M5.2 --pull=P: hold a pull preview (screenshots)
 var _weapon_preset: bool = false  # --weapon / ?weapon: no loadout unless --loadout
 ## M5.4 planet ability: the id sent with every new run ("" = none yet).
 var ability_id: String = ""
@@ -207,6 +209,7 @@ func _process(delta: float) -> void:
 	if _codex_arg and _frame == 2 and not hud.codex.visible:
 		hud.toggle_codex()
 	weapon_view.view_zoom = zoom  # M5.1
+	_update_pull_preview()  # M5.2
 	if _fire_arg and _frame == SCREENSHOT_FRAME - 3:
 		_on_weapon_fire_requested()
 	ability_view.view_zoom = zoom  # M5.4
@@ -326,6 +329,31 @@ func _on_weapon_fire_requested() -> void:
 		hud.weapon_hud.fire_at(world.angle())
 	else:
 		hud.weapon_hud.fire_at(0.0)
+
+
+## M5.2: a drag that starts on the planet's core pulls the weapon while a
+## pull-powered weapon is picked, a wave runs and no modal panel is open;
+## otherwise it spins the planet as always (M1.12).
+func _pull_enabled() -> bool:
+	var wh: WeaponHud = hud.weapon_hud
+	return wh.visible and wh.has_power() and int(sim.get_phase()) == 1 and not UiKit.modal_open(get_tree())
+
+
+## M5.2: the trajectory preview follows the finger's pull, X held, or --pull=P.
+func _update_pull_preview() -> void:
+	if input_router.pulling:
+		weapon_view.pull_power = input_router.pull_power
+		weapon_view.pull_world = camera.screen_to_world(input_router.pull_point)
+	elif hud.weapon_hud.key_charging:
+		weapon_view.pull_power = hud.weapon_hud.key_power
+		weapon_view.pull_world = Vector2.INF
+	elif _pull_arg >= 0.0 and hud.weapon_hud.has_power():  # screenshots: a finger held below the core
+		var radius: float = float(sim.get_planet_radius())
+		var down: Vector2 = -Vector2.from_angle(float(sim.get_weapon().get("mount_angle", 0.0)))
+		weapon_view.pull_power = _pull_arg
+		weapon_view.pull_world = down * radius * (0.2 + 0.8 * _pull_arg)
+	else:
+		weapon_view.pull_power = -1.0
 
 
 ## M2.8: the picker sits over a fresh run on the last planet; picking another
@@ -456,6 +484,7 @@ func _build_scene() -> void:
 	picker_layer.add_child(loadout)
 	loadout.confirmed.connect(_on_loadout_confirmed)
 	hud.weapon_hud.fire_requested.connect(_on_weapon_fire_requested)
+	input_router.pull_enabled = _pull_enabled  # M5.2: drag from the core pulls the Slingshot
 	input_router.ui_blocker = func(pos: Vector2) -> bool:
 		return planet_picker.visible or loadout.visible or hud.is_point_over_ui(pos)
 
@@ -1032,6 +1061,8 @@ func _parse_args() -> void:
 			_ability_fire_arg = true
 		elif arg == "--loadout":  # M5.1: show the loadout even without the picker
 			_loadout_arg = true
+		elif arg.begins_with("--pull="):  # M5.2 screenshots: show a pull of power P
+			_pull_arg = clampf(arg.get_slice("=", 1).to_float(), 0.0, 1.0)
 		elif arg == "--fire":  # M5.1 screenshots: one FIRE press a few frames before the shot
 			_fire_arg = true
 		elif arg == "--skills":  # M5.1: open the skill tree (screenshots)
