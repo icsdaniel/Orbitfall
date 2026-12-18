@@ -333,6 +333,15 @@ class SimServer : public Node {
   // id, name, cost, unlocked, next (the branch's next node), can_unlock,
   // mods, changes: [{stat, before, after}] (stats now -> with this node)}].
   TypedArray<Dictionary> get_weapon_tree() const;
+  // M5.8 marking weapons (Target Missiles). mark_target(world_pos, tolerance):
+  // MarkTarget at that world point; the nearest enemy whose disc is within
+  // `tolerance` world units is marked, else the point (MarkPlaced, or
+  // CommandRejected with reason OutOfRange / ActiveNotReady / WrongPhase /
+  // NotAllowed). fire_weapon() is the LAUNCH of the waiting marks.
+  // get_weapon_marks(): the waiting marks [{x, y, enemy (index or -1), size}];
+  // get_weapon() adds marking, marks, salvo_in, missiles_launched.
+  void mark_target(Vector2 world_pos, float tolerance);
+  TypedArray<Dictionary> get_weapon_marks() const;
   // --- M5.1 (end) ---
 
   // --- M5.4 planet abilities (begin) ---

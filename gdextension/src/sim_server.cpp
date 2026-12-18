@@ -58,7 +58,8 @@ const char* const kEventNames[] = {
     "ActivePulse",           // M5.3
     "WeaponSelected", "WeaponFired", "WeaponNodeUnlocked", "SkillPointsGranted",  // M5.1
     "LevelUp", "CardOffered", "CardPicked", "CardUnlocked",  // M5.6
-    "AbilitySelected", "AbilityActivated", "AbilityEnded", "AbilityReady"};  // M5.4
+    "AbilitySelected", "AbilityActivated", "AbilityEnded", "AbilityReady",  // M5.4
+    "MarkPlaced", "SalvoLaunched"};  // M5.8
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -70,7 +71,8 @@ const char* const kCommandNames[] = {
     "ContinueEndless",
     "SelectWeapon", "FireWeapon", "UnlockWeaponNode", "DebugGrantSkillPoints",  // M5.1
     "PickCard",  // M5.6
-    "SelectAbility", "ActivateAbility"};  // M5.4
+    "SelectAbility", "ActivateAbility",  // M5.4
+    "MarkTarget"};  // M5.8
 constexpr int kCommandNameCount = static_cast<int>(sizeof(kCommandNames) / sizeof(kCommandNames[0]));
 static_assert(kCommandNameCount == static_cast<int>(orbitfall::CommandType::Count), "command name table out of date");
 const char* const kRejectNames[] = {
@@ -78,9 +80,10 @@ const char* const kRejectNames[] = {
     "WrongPhase", "NoFoundation", "WrongLayer", "SupportsElevated", "UpgradeBlocked", "ActiveNotReady",
     "NoWeapon",                      // M5.1
     "NoCardOffer", "InvalidChoice",  // M5.6
-    "NoAbility"};                    // M5.4
+    "NoAbility",                     // M5.4
+    "OutOfRange"};  // M5.8
 constexpr int kRejectNameCount = static_cast<int>(sizeof(kRejectNames) / sizeof(kRejectNames[0]));
-static_assert(static_cast<int>(orbitfall::RejectReason::NoAbility) == kRejectNameCount - 1,
+static_assert(static_cast<int>(orbitfall::RejectReason::OutOfRange) == kRejectNameCount - 1,
               "reject name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::BuildingUpgraded) == 13, "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::ShieldOnline) == 18, "event name table out of date");
@@ -285,6 +288,8 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("select_ability", "index"), &SimServer::select_ability);
   ClassDB::bind_method(D_METHOD("activate_ability"), &SimServer::activate_ability);
   ClassDB::bind_method(D_METHOD("get_ability"), &SimServer::get_ability);
+  ClassDB::bind_method(D_METHOD("mark_target", "world_pos", "tolerance"), &SimServer::mark_target);  // M5.8
+  ClassDB::bind_method(D_METHOD("get_weapon_marks"), &SimServer::get_weapon_marks);
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
   ClassDB::bind_method(D_METHOD("get_site_actives"), &SimServer::get_site_actives);
@@ -1186,6 +1191,7 @@ TypedArray<Dictionary> SimServer::get_weapon_defs() const {
     d["damage_type"] = String(orbitfall::damage_type_name(w.damageType));
     d["color"] = to_gd(w.visual.color);
     d["stats"] = weapon_stats_dict(w.base);
+    d["marking"] = w.marks;  // M5.8
     Array branches;
     for (const orbitfall::WeaponBranchDef& b : w.branches) {
       Dictionary bd;
@@ -1259,7 +1265,32 @@ Dictionary SimServer::get_weapon() const {
   d["range_max"] = orbitfall::weaponLaunch(def, stats, 1.0f).range;
   d["spread"] = def.spread;
   d["hits"] = static_cast<int64_t>(w.hits);
+  d["marking"] = def.marks;  // M5.8
+  d["marks"] = static_cast<int64_t>(w.markCount);
+  d["salvo_in"] = w.markCount > 0 ? w.salvoTimer : 0.0f;
+  d["missiles_launched"] = static_cast<int64_t>(w.missilesLaunched);
   return d;
+}
+
+// --- M5.8 marking weapons ---
+void SimServer::mark_target(Vector2 world_pos, float tolerance) {
+  const int32_t tol = tolerance > 0.0f ? static_cast<int32_t>(tolerance + 0.5f) : 0;
+  queue(orbitfall::cmd::markTarget(0, world_pos.x, world_pos.y, tol));
+}
+
+TypedArray<Dictionary> SimServer::get_weapon_marks() const {
+  TypedArray<Dictionary> out;
+  const orbitfall::WeaponState& w = curr_->weapon;
+  for (uint8_t m = 0; m < w.markCount; ++m) {
+    Dictionary d;
+    d["x"] = w.markX[m];
+    d["y"] = w.markY[m];
+    const uint32_t k = w.markEnemy[m];
+    d["enemy"] = k != orbitfall::kInvalidIndex ? static_cast<int64_t>(k) : static_cast<int64_t>(-1);
+    d["size"] = curr_->weaponMarkSize[m];
+    out.push_back(d);
+  }
+  return out;
 }
 
 TypedArray<Dictionary> SimServer::get_weapon_tree() const {

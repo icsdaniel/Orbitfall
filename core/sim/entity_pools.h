@@ -48,6 +48,11 @@ ORBITFALL_DECLARE_POOL(ProjectilePool, ORBITFALL_PROJECTILE_FIELDS)
 // M5.2: projectile flag bits. kProjectileWeapon marks a player weapon's shot:
 // `type` is then a weapon definition index (not a building), `site` is unused.
 inline constexpr uint16_t kProjectileWeapon = 1u << 0;
+// M5.8: a marking weapon's homing missile (systems/weapons.cpp steers it and
+// blows it up; collisions leave it alone). For these `type` is the weapon
+// index, `lastHit` the enemy it homes on (kInvalidIndex = a point), `range` /
+// `origin` the x / y it flies to, `damage` / `splash` / `life` as usual.
+inline constexpr uint16_t kProjectileMissile = 1u << 1;
 
 // M2.10: falling objects (meteors, bombs), in world space. They fall straight
 // down a fixed world bearing, so `dist` (from the planet centre) and `bearing`

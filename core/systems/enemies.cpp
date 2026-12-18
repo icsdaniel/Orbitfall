@@ -290,6 +290,7 @@ void cleanup(World& world, float /*dt*/) {
   EnemyPool& e = world.enemies;
   for (uint32_t i = 0; i < e.count;) {
     if (e.flags[i] & kEnemyDead) {
+      weaponEnemyRemoved(world, i, e.count - 1);  // M5.8: marks and missiles follow the swap
       e.remove(i);
     } else {
       ++i;

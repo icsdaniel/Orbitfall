@@ -404,7 +404,9 @@ void collisions(World& world, float dt) {
   EnemyPool& e = world.enemies;
   const float pad = world.maxEnemyRadius;
   for (uint32_t i = 0; i < p.count;) {
-    if (p.flags[i] & kProjectileWeapon) {  // M5.2: weaponProjectiles handles player weapon shots
+    // M5.2: weaponProjectiles handles player weapon shots; M5.8: missiles are
+    // steered and detonated by the weapons system.
+    if (p.flags[i] & (kProjectileWeapon | kProjectileMissile)) {
       ++i;
       continue;
     }

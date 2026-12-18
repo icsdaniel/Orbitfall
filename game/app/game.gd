@@ -26,6 +26,8 @@ extends Node2D
 ## M5.4: the loadout's second section is the planet ability; --ability=ID picks it
 ## without the loadout (web: ?ability=ID), --ability-fire fires it a few frames
 ## before a --screenshot; --loadout-ability opens the loadout on its ability section.
+## M5.8: --ff-marks (after a fast-forward) launches a salvo at the nearest enemy in
+## reach, then marks two more and puts the Tab focus on the next (screenshots).
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -97,6 +99,7 @@ var _demo_cards: bool = false
 var _demo_cards_long: bool = false  ## M5.7: --demo-cards=long offers the longest card texts
 var _ff_endless: bool = false
 var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
+var _ff_marks: bool = false  # M5.8
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
 var _ff_beam: String = ""
@@ -118,6 +121,7 @@ var _demo_shield_bearing: float = NAN
 var weapon_id: String = ""
 var loadout: LoadoutPanel
 var weapon_view: WeaponView
+var marks: MarkController  # M5.8
 var _loadout_arg: bool = false
 var _pull_arg: float = -1.0  # M5.2 --pull=P: hold a pull preview (screenshots)
 var _weapon_preset: bool = false  # --weapon / ?weapon: no loadout unless --loadout
@@ -324,7 +328,9 @@ func _select_weapon() -> void:
 ## M5.1: FIRE / X. A mount weapon fires along its mount; a free weapon at the
 ## bearing under the mouse cursor (touch arms it and fires on the next tap).
 func _on_weapon_fire_requested() -> void:
-	if hud.weapon_hud.is_free_aim():
+	if hud.weapon_hud.is_marking():  # M5.8: X = LAUNCH the waiting marks
+		hud.weapon_hud.fire_at(0.0)
+	elif hud.weapon_hud.is_free_aim():
 		var world: Vector2 = camera.screen_to_world(get_viewport().get_mouse_position())
 		hud.weapon_hud.fire_at(world.angle())
 	else:
@@ -514,6 +520,9 @@ func _build_scene() -> void:
 	hud.build_menu.aim_step_requested.connect(_on_aim_step_requested)  # M2.11
 	hud.build_menu.closed.connect(_on_menu_closed)
 	actives = ActivesController.new(sim, planet_view, hud.quick_bar)  # M5.3
+	marks = MarkController.new(sim, self)  # M5.8: tap / Tab / T marking for Target Missiles
+	add_child(marks)
+	weapon_view.marks = marks
 
 
 func _start_run(new_seed: int) -> void:
@@ -787,6 +796,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 		return
 	# Building happens in the Build view (BRIEF §4.1). In the Watch view a tap on
 	# or near the planet goes to the Build view; elsewhere it only deselects.
+	if marks.tap_enemy(screen_pos):  # M5.8: a tap on an enemy marks it (Watch and Map)
+		return
 	if bands.band == BandController.Band.MAP:  # M4.1: pick an enemy planet
 		clear_selection()
 		hud.map_overlay.selected_index = hud.map_overlay.planet_at(screen_pos)
@@ -794,6 +805,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 				<= float(sim.get_planet_radius()) * camera.get_zoom_value() + _slot_pick_px:
 			bands.go_to(BandController.Band.SURFACE)
 			_tap_switched_view = true
+		elif hud.map_overlay.selected_index < 0:
+			marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
 		return
 	if bands.band != BandController.Band.SURFACE:
 		clear_selection()
@@ -808,6 +821,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 		if screen_pos.distance_to(world_to_screen(Vector2.ZERO)) <= r * 1.6 + _slot_pick_px:
 			bands.go_to(BandController.Band.SURFACE)
 			_tap_switched_view = true
+		else:
+			marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
 		return
 	_tap_switched_view = false
 	_select_site(_site_at_screen(screen_pos))
@@ -1102,6 +1117,8 @@ func _parse_args() -> void:
 			_ff_endless = true
 		elif arg == "--ff-actives":  # M5.3
 			_ff_actives = true
+		elif arg == "--ff-marks":  # M5.8
+			_ff_marks = true
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
@@ -1355,6 +1372,18 @@ func _fast_forward() -> void:
 		for event: Dictionary in sim.drain_events():
 			if str(event.get("type", "")) == "BuildingActivated":
 				actives.on_activated(event)
+	if _ff_marks:  # M5.8: missiles in flight, marks waiting, a focus
+		for round: int in 2:
+			for k: int in (1 if round == 0 else 2):
+				marks.cycle_focus()
+				if marks.focus_index >= 0:
+					sim.mark_target(marks.focus_pos, 2.0)
+			sim.step_ticks(1)
+			if round == 0:
+				sim.fire_weapon(0.0)
+				sim.step_ticks(14)
+		marks.cycle_focus()
+		sim.step_ticks(1)
 	sim.drain_events()
 	bands.update()
 

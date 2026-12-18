@@ -31,6 +31,7 @@ enum class CommandType : uint8_t {
   // M5.4 planet abilities (systems/planet_abilities.h)
   SelectAbility,    // id = ability index; before the first wave only
   ActivateAbility,  // no payload; fires the run's planet ability
+  MarkTarget,       // M5.8: value / value2 = world x / y, id = pick tolerance (world units)
   Count
 };
 
@@ -134,6 +135,13 @@ inline Command unlockWeaponNode(uint32_t tick, int32_t branch, int32_t node) {  
 inline Command debugGrantSkillPoints(uint32_t tick, int32_t points) {  // M5.1
   Command c = make(tick, CommandType::DebugGrantSkillPoints);
   c.id = points;
+  return c;
+}
+inline Command markTarget(uint32_t tick, float x, float y, int32_t tolerance) {  // M5.8
+  Command c = make(tick, CommandType::MarkTarget);
+  c.value = x;
+  c.value2 = y;
+  c.id = tolerance;
   return c;
 }
 inline Command pickCard(uint32_t tick, int32_t choice, int32_t expectCard = -1) {  // M5.6

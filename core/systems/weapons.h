@@ -34,6 +34,7 @@ struct Hasher;
 
 inline constexpr uint32_t kMaxWeaponShots = 8;  // FireWeapon commands resolved in one tick
 inline constexpr int kMaxWeaponVolley = 9;       // M5.2: projectiles per FireWeapon at most
+inline constexpr uint32_t kMaxWeaponMarks = 16;  // M5.8: marks waiting for a salvo at most
 
 struct WeaponState {
   int16_t def = -1;     // index into ContentDB::weapons, -1 = none picked
@@ -51,6 +52,17 @@ struct WeaponState {
   float pendingPower[kMaxWeaponShots] = {};  // M5.2: pull power in [0, 1]
   uint32_t hits = 0;  // M5.2: enemies struck by the weapon's projectiles over the run
   bool lit = false;  // derived each tick (not hashed): mount lit and unshaded
+  // M5.8 marking weapons: marks placed and not launched yet. markEnemy is the
+  // marked enemy's pool index (kept current through enemy removals,
+  // weaponEnemyRemoved) or kInvalidIndex for a point mark; markX/Y follow it.
+  uint8_t markCount = 0;
+  float markX[kMaxWeaponMarks] = {};
+  float markY[kMaxWeaponMarks] = {};
+  uint32_t markEnemy[kMaxWeaponMarks] = {};
+  float salvoTimer = 0.0f;   // seconds to the automatic launch while marks wait
+  bool launchNow = false;    // FireWeapon (LAUNCH) asked for the salvo this tick
+  uint32_t marksPlaced = 0;  // over the run
+  uint32_t missilesLaunched = 0;
 };
 
 // M5.2 projectile weapons (stats.speed > 0, the Slingshot): FireWeapon
@@ -92,12 +104,37 @@ bool selectWeapon(World& world, int32_t weapon);
 // by free-aim weapons only; `power` in [0, 1] (M5.2, the pull) only by
 // weapons with a power block. The shot resolves later in the same tick and
 // emits WeaponFired {a: weapon, b: enemy type hit or -1, x/y: end point,
-// value: damage dealt}.
+// value: damage dealt}. M5.8: a marking weapon does not shoot: FireWeapon is
+// its LAUNCH (the waiting marks' salvo goes this tick; NotAllowed with none).
 bool fireWeapon(World& world, float bearing, float power = 1.0f);
 // UnlockWeaponNode: `node` must be the next locked node of `branch`
 // (NotAllowed otherwise); Unaffordable (value = cost) without the points.
 // Emits WeaponNodeUnlocked {a: branch, b: node, x: weapon, value: points left}.
 bool unlockWeaponNode(World& world, int32_t branch, int32_t node);
+
+// M5.8 marking weapons (WeaponDef::marks, Target Missiles). No auto-targeting
+// (Q2): every mark comes from a MarkTarget command.
+// MarkTarget at world point (x, y): the nearest living enemy whose disc is
+// within `tolerance` of the point is marked (the mark follows it), else the
+// point itself. During a wave only (WrongPhase); NoWeapon; NotAllowed for a
+// weapon without marks or with kMaxWeaponMarks waiting; OutOfRange (value =
+// distance) beyond planet radius + range; ActiveNotReady (value = seconds to
+// the next) with no charge left: each mark spends one charge, so the charge
+// count is the mark cap and marks regenerate with the light-charged recharge.
+// The first mark of a batch starts the `delay` countdown; at 0 (or after
+// FireWeapon, the LAUNCH button) every waiting mark gets `salvo` missiles.
+// Emits MarkPlaced {a: mark slot, b: enemy type or -1, x/y, value: marks waiting}.
+bool markTarget(World& world, float x, float y, float tolerance);
+// A marked enemy that dies before the launch drops its mark and gives the
+// charge back. Missiles fly from the surface under their mark (fanned
+// salvoSpread apart), turn toward it at missileTurn and blow up on reaching
+// it: every enemy disc within `splash` takes `damage` x the soft-counter
+// multiplier (WeaponFired {b: enemy type at the centre or -1, x/y, value:
+// damage dealt}). A missile whose enemy died flies on to where it was.
+// Emits SalvoLaunched {a: weapon, b: missiles, value: marks}.
+// Cleanup hook: enemy `removed` leaves the pool and enemy `moved` (the last
+// one) takes its index. Fixes the marks and missiles that point at them.
+void weaponEnemyRemoved(World& world, uint32_t removed, uint32_t moved);
 
 // Level-system hooks (M5.6). Adds `count` skill points; emits
 // SkillPointsGranted {a: unspent, b: granted over the run, value: count}.

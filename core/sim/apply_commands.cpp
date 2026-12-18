@@ -99,6 +99,10 @@ void apply(World& world, const Command& c) {
     case CommandType::DebugGrantSkillPoints:
       if (world.content != nullptr && c.id > 0 && c.id <= 100) grantSkillPoints(world, static_cast<uint32_t>(c.id));
       break;
+    case CommandType::MarkTarget:  // M5.8
+      if (!runOver(world, c) && isFinite(c.value) && isFinite(c.value2))
+        markTarget(world, c.value, c.value2, static_cast<float>(c.id > 0 ? c.id : 0));
+      break;
     case CommandType::PickCard:  // M5.6
       if (!runOver(world, c)) pickCard(world, c.id, c.slot);
       break;

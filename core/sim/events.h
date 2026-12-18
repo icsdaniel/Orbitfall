@@ -58,6 +58,9 @@ enum class EventType : uint8_t {
   AbilityActivated,  // a = ability, value = cooldown (s at 1x)
   AbilityEnded,      // a = ability (its effects stopped)
   AbilityReady,      // a = ability (cooldown over)
+  // M5.8 marking weapons (systems/weapons.h):
+  MarkPlaced,     // a = mark slot, b = enemy type marked (-1 = a point), x/y = where, value = marks waiting
+  SalvoLaunched,  // a = weapon, b = missiles launched, value = marks launched
   Count
 };
 
@@ -81,6 +84,7 @@ enum class RejectReason : int32_t {
   NoCardOffer,      // M5.6: PickCard with no offer open
   InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer (M5.4: unknown ability)
   NoAbility,        // M5.4: ActivateAbility before an ability was picked
+  OutOfRange,       // M5.8: MarkTarget beyond the weapon's reach
 };
 
 // Generic payload; each emitting system documents which fields it fills.

@@ -627,7 +627,9 @@ enum class WeaponAim : uint8_t { Mount, Free };
 // M5.2: pierce (extra enemies a projectile passes through), shots (projectiles
 // per FireWeapon, fanned spreadDeg apart) and speed (> 0: the weapon launches
 // real projectiles into the projectile pool instead of the instant M5.1 shot).
-enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Pierce, Shots, Speed, Count };
+// M5.8: salvo (missiles per mark, whole number >= 1) and delay (seconds from
+// a batch's first mark to its automatic launch) are read by marking weapons.
+enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Pierce, Shots, Speed, Salvo, Delay, Count };
 inline constexpr int kWeaponStatCount = static_cast<int>(WeaponStat::Count);
 const char* weapon_stat_name(WeaponStat stat);  // JSON name ("cooldown")
 
@@ -673,6 +675,14 @@ struct WeaponDef {
   float minRange = 1.0f;
   float minSpeed = 1.0f;
   float spread = 0.0f;  // rad between neighbouring shots of one volley (shots > 1)
+  // M5.8 marking weapons (Target Missiles), the "marks" block: the MarkTarget
+  // command places a mark (one charge each, so `charges` is the mark cap);
+  // `delay` after a batch's first mark (or at FireWeapon = LAUNCH) every mark
+  // gets `salvo` homing missiles from the planet that blow up with `splash`.
+  bool marks = false;
+  float missileSpeed = 260.0f;  // world units / s
+  float missileTurn = 4.0f;     // rad / s the missile may turn
+  float salvoSpread = 0.0f;     // rad between neighbouring launch points of one mark's salvo
 };
 
 // rules.json "weapons" (optional).
