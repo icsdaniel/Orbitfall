@@ -218,7 +218,10 @@ func _process(delta: float) -> void:
 		_on_weapon_fire_requested()
 	ability_view.view_zoom = zoom  # M5.4
 	if _ability_fire_arg and _frame == SCREENSHOT_FRAME - 12:
-		hud.ability_button.activate()
+		if hud.ability_button.targeted:  # M5.5: a targeted one aims above the planet
+			hud.ability_button.activate_at(Vector2(0.0, -float(sim.get_planet_radius()) - 140.0))
+		else:
+			hud.ability_button.activate()
 	if _skills_arg and _frame == 3 and not hud.skill_tree.visible:
 		hud.skill_tree.open()
 	if _screenshot_path != "" and _frame == SCREENSHOT_FRAME:
@@ -490,6 +493,7 @@ func _build_scene() -> void:
 	picker_layer.add_child(loadout)
 	loadout.confirmed.connect(_on_loadout_confirmed)
 	hud.weapon_hud.fire_requested.connect(_on_weapon_fire_requested)
+	hud.ability_button.aim_requested.connect(_on_ability_aim_requested)  # M5.5
 	input_router.pull_enabled = _pull_enabled  # M5.2: drag from the core pulls the Slingshot
 	input_router.ui_blocker = func(pos: Vector2) -> bool:
 		return planet_picker.visible or loadout.visible or hud.is_point_over_ui(pos)
@@ -790,7 +794,15 @@ func _select_site(site: int) -> void:
 	_select_slot(planet_view.site_slot(site), planet_view.site_layer(site))
 
 
+## M5.5: R on a targeted ability fires it at the world point under the cursor.
+func _on_ability_aim_requested() -> void:
+	hud.ability_button.activate_at(camera.screen_to_world(get_viewport().get_mouse_position()))
+
+
 func _on_tapped(screen_pos: Vector2) -> void:
+	if hud.ability_button.armed:  # M5.5: a targeted ability fires at the tapped point
+		hud.ability_button.activate_at(camera.screen_to_world(screen_pos))
+		return
 	if hud.weapon_hud.armed:  # M5.1: a free-aim weapon fires at the tapped bearing
 		hud.weapon_hud.fire_at(camera.screen_to_world(screen_pos).angle())
 		return

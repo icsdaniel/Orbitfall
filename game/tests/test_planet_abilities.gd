@@ -44,7 +44,7 @@ func test_binding_has_the_ability_block_and_three_abilities() -> void:
 	for method: String in METHODS:
 		assert_bool(server.has_method(method)).override_failure_message("SimServer lacks " + method).is_true()
 	var defs: Array[Dictionary] = server.get_ability_defs()
-	assert_int(defs.size()).is_equal(3)
+	assert_int(defs.size()).is_greater_equal(3)  # M5.5 adds three more
 	var kinds: Array[String] = []
 	for def: Dictionary in defs:
 		assert_float(float(def["cooldown"])).is_greater(0.0)
@@ -174,3 +174,126 @@ func test_option_text_reads_effect_kinds() -> void:
 	assert_str(lines[2]).is_equal("Pushes enemies 60 out, within 160")
 	assert_str(lines[3]).is_equal("Cooldown 30s")
 	assert_str(lines[4]).contains("2x faster with lit panels")
+
+
+# --- M5.5 Spin Overdrive, Meteor Call, Terraform ------------------------------
+
+func _activations(events: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Dictionary in events:
+		if str(e["type"]) == "AbilityActivated":
+			out.append(e)
+	return out
+
+
+func test_binding_has_the_m5_5_abilities_and_meteor_needs_a_target() -> void:
+	var server: SimServer = _server()
+	assert_bool(server.has_method("activate_ability_at")).is_true()
+	var defs: Array[Dictionary] = server.get_ability_defs()
+	assert_int(defs.size()).is_equal(6)
+	for id: String in ["spin_overdrive", "meteor_call", "terraform"]:
+		assert_int(_index(defs, id)).override_failure_message("no " + id).is_greater_equal(0)
+	for def: Dictionary in defs:
+		assert_bool(bool(def["targeted"])).is_equal(str(def["id"]) == "meteor_call")
+	server.select_ability(_index(defs, "meteor_call"))
+	server.start_wave()
+	server.step_ticks(2)
+	server.drain_events()
+	server.activate_ability()  # no target
+	server.step_ticks(1)
+	var reasons: Array[String] = []
+	for e: Dictionary in server.drain_events():
+		if str(e["type"]) == "CommandRejected":
+			reasons.append(str(e["reason"]))
+	assert_array(reasons).contains(["NoTarget"])
+	assert_str(AbilityButton.reject_text("ActivateAbility", "NoTarget")).is_equal("Tap a target for the ability")
+	var radius: float = server.get_planet_radius()
+	server.activate_ability_at(0.0, radius + 120.0)
+	server.step_ticks(1)
+	var fired: Array[Dictionary] = _activations(server.drain_events())
+	assert_int(fired.size()).is_equal(1)
+	var info: Dictionary = server.get_ability()
+	assert_bool(bool(info["targeted"])).is_true()
+	assert_vector(info["target"] as Vector2).is_equal_approx(Vector2(0.0, radius + 120.0), Vector2(0.01, 0.01))
+	assert_int((info["meteors"] as Array).size()).is_equal(6)
+	server.step_ticks(90)  # the meteors land
+	assert_int(_count(server.drain_events(), "MeteorStruck")).is_equal(6)
+	assert_int((server.get_ability()["meteors"] as Array).size()).is_equal(0)
+
+
+func test_spin_overdrive_and_terraform_show_their_boosts() -> void:
+	var server: SimServer = _server()
+	var defs: Array[Dictionary] = server.get_ability_defs()
+	server.select_ability(_index(defs, "spin_overdrive"))
+	server.start_wave()
+	server.step_ticks(2)
+	server.activate_ability()
+	server.step_ticks(2)
+	assert_float(float(server.get_ability()["spin_mult"])).is_equal_approx(2.0, 0.001)
+
+	var terra: SimServer = _server()
+	terra.select_ability(_index(defs, "terraform"))
+	terra.start_wave()
+	terra.step_ticks(2)
+	assert_float(float(terra.get_ability()["lit_arc_bonus"])).is_equal(0.0)
+	terra.activate_ability()
+	terra.step_ticks(2)
+	var info: Dictionary = terra.get_ability()
+	assert_float(float(info["lit_arc_bonus"])).is_equal_approx(0.26, 0.001)
+	assert_float(float(info["lit_half_arc"])).is_greater(0.1)
+
+
+func test_meteor_call_arms_on_tap_and_fires_at_the_next_tap_or_at_the_cursor_with_r() -> void:
+	var game: Game = _make_game(true, "meteor_call")
+	game.planet_picker.confirm()
+	var sim: SimServer = game.sim as SimServer
+	var button: AbilityButton = game.hud.ability_button
+	sim.start_wave()
+	sim.step_ticks(2)
+	game.hud.refresh()
+	assert_bool(button.targeted).is_true()
+	sim.drain_events()
+	# Touch: the button arms, the next tap on the world fires there.
+	button.pressed.emit()
+	assert_bool(button.armed).is_true()
+	sim.step_ticks(1)
+	assert_int(_activations(sim.drain_events()).size()).is_equal(0)  # armed only
+	var radius: float = sim.get_planet_radius()
+	var aim: Vector2 = Vector2(radius + 100.0, 0.0)
+	game._on_tapped(game.world_to_screen(aim))
+	assert_bool(button.armed).is_false()
+	sim.step_ticks(1)
+	var fired: Array[Dictionary] = _activations(sim.drain_events())
+	assert_int(fired.size()).is_equal(1)
+	assert_float(Vector2(float(fired[0]["x"]), float(fired[0]["y"])).distance_to(aim)).is_less(2.0)
+	# A second press of the button disarms.
+	button.armed = false
+	button.cooldown = 0.0
+	button.pressed.emit()
+	button.pressed.emit()
+	assert_bool(button.armed).is_false()
+
+	# Keyboard: R fires at the world point under the mouse cursor (a fresh run).
+	game.restart()
+	game.planet_picker.confirm()
+	sim = game.sim as SimServer
+	sim.start_wave()
+	sim.step_ticks(2)
+	game.hud.refresh()
+	sim.drain_events()
+	button = game.hud.ability_button
+	var hits: Array[Vector2] = []
+	button.aim_requested.connect(func() -> void: hits.append(Vector2.ONE))
+	button._unhandled_key_input(key(KEY_R, true))
+	assert_int(hits.size()).is_equal(1)
+	sim.step_ticks(1)
+	assert_int(_activations(sim.drain_events()).size()).is_equal(1)
+
+
+func test_option_text_reads_the_m5_5_kinds() -> void:
+	assert_str(AbilityButton.effect_text({"kind": "spin", "amount": 2.0, "accel": 2.5}, 8.0)) \
+		.is_equal("Spins 2x as fast (2.5x acceleration) for 8s")
+	assert_str(AbilityButton.effect_text({"kind": "meteor", "count": 6, "damage": 4.0, "damage_type": "explosive",
+		"radius": 40.0}, 2.0)).is_equal("6 meteors: 4 explosive damage each in 40, where you aim")
+	assert_str(AbilityButton.effect_text({"kind": "lightArc", "amount": 0.26}, 12.0)) \
+		.is_equal("Lit arc 15 deg wider on each side for 12s")

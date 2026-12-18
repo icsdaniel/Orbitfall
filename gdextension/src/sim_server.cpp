@@ -59,7 +59,8 @@ const char* const kEventNames[] = {
     "WeaponSelected", "WeaponFired", "WeaponNodeUnlocked", "SkillPointsGranted",  // M5.1
     "LevelUp", "CardOffered", "CardPicked", "CardUnlocked",  // M5.6
     "AbilitySelected", "AbilityActivated", "AbilityEnded", "AbilityReady",  // M5.4
-    "MarkPlaced", "SalvoLaunched"};  // M5.8
+    "MarkPlaced", "SalvoLaunched",  // M5.8
+    "MeteorStruck"};  // M5.5
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -81,9 +82,10 @@ const char* const kRejectNames[] = {
     "NoWeapon",                      // M5.1
     "NoCardOffer", "InvalidChoice",  // M5.6
     "NoAbility",                     // M5.4
-    "OutOfRange"};  // M5.8
+    "OutOfRange",  // M5.8
+    "NoTarget"};   // M5.5
 constexpr int kRejectNameCount = static_cast<int>(sizeof(kRejectNames) / sizeof(kRejectNames[0]));
-static_assert(static_cast<int>(orbitfall::RejectReason::OutOfRange) == kRejectNameCount - 1,
+static_assert(static_cast<int>(orbitfall::RejectReason::NoTarget) == kRejectNameCount - 1,
               "reject name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::BuildingUpgraded) == 13, "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::ShieldOnline) == 18, "event name table out of date");
@@ -287,6 +289,7 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_ability_defs"), &SimServer::get_ability_defs);
   ClassDB::bind_method(D_METHOD("select_ability", "index"), &SimServer::select_ability);
   ClassDB::bind_method(D_METHOD("activate_ability"), &SimServer::activate_ability);
+  ClassDB::bind_method(D_METHOD("activate_ability_at", "x", "y"), &SimServer::activate_ability_at);  // M5.5
   ClassDB::bind_method(D_METHOD("get_ability"), &SimServer::get_ability);
   ClassDB::bind_method(D_METHOD("mark_target", "world_pos", "tolerance"), &SimServer::mark_target);  // M5.8
   ClassDB::bind_method(D_METHOD("get_weapon_marks"), &SimServer::get_weapon_marks);
@@ -1353,6 +1356,10 @@ Array ability_effects(const orbitfall::AbilityDef& a) {
     d["damage_type"] = String(orbitfall::damage_type_name(fx.damageType));
     d["amount"] = fx.amount;
     d["falling"] = fx.falling;
+    d["accel"] = fx.accel;  // M5.5
+    d["count"] = static_cast<int64_t>(fx.count);
+    d["radius"] = fx.radius;
+    d["spread"] = fx.spread;
     out.push_back(d);
   }
   return out;
@@ -1373,6 +1380,7 @@ TypedArray<Dictionary> SimServer::get_ability_defs() const {
     d["cooldown"] = a.cooldown;
     d["duration"] = a.duration;
     d["light_charged"] = a.lightCharged;
+    d["targeted"] = a.targeted;  // M5.5
     d["color"] = to_gd(a.visual.color);
     d["effects"] = ability_effects(a);
     out.push_back(d);
@@ -1385,6 +1393,10 @@ void SimServer::select_ability(int64_t index) {
 }
 
 void SimServer::activate_ability() { queue(orbitfall::cmd::activateAbility(0)); }
+
+void SimServer::activate_ability_at(double x, double y) {  // M5.5
+  queue(orbitfall::cmd::activateAbilityAt(0, static_cast<float>(x), static_cast<float>(y)));
+}
 
 Dictionary SimServer::get_ability() const {
   const orbitfall::AbilityState& s = curr_->ability;
@@ -1410,6 +1422,32 @@ Dictionary SimServer::get_ability() const {
   d["elapsed"] = s.elapsed;
   d["duration"] = def.duration;
   d["effects"] = ability_effects(def);
+  // M5.5: the target of the last activation and, while it runs, each meteor
+  // {x, y, struck}; the lit arc bonus with the beam's own half arc.
+  d["targeted"] = def.targeted;
+  d["target"] = Vector2(s.targetX, s.targetY);
+  Array meteors;
+  if (s.active > 0.0f) {
+    for (const orbitfall::AbilityEffectDef& fx : def.effects) {
+      if (fx.kind != orbitfall::AbilityEffectKind::Meteor) continue;
+      const int struck = orbitfall::abilityMeteorsStruck(fx, def.duration, s.elapsed);
+      for (int k = 0; k < fx.count; ++k) {
+        float x = 0.0f, y = 0.0f;
+        orbitfall::abilityMeteorPoint(fx, k, s.targetX, s.targetY, x, y);
+        Dictionary m;
+        m["x"] = x;
+        m["y"] = y;
+        m["struck"] = k < struck;
+        m["radius"] = fx.radius;
+        m["at"] = def.duration * static_cast<float>(k + 1) / static_cast<float>(fx.count);  // s after activation
+        meteors.push_back(m);
+      }
+    }
+  }
+  d["meteors"] = meteors;
+  d["spin_mult"] = s.spinSpeedMult;
+  d["lit_arc_bonus"] = s.litArcBonus;
+  d["lit_half_arc"] = 0.5f * orbitfall::litArc(statics_.planetRadius, curr_->beamWidth);
   return d;
 }
 // ---- end M5.4 ------------------------------------------------------------------
