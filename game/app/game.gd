@@ -28,6 +28,8 @@ extends Node2D
 ## before a --screenshot; --loadout-ability opens the loadout on its ability section.
 ## M5.8: --ff-marks (after a fast-forward) launches a salvo at the nearest enemy in
 ## reach, then marks two more and puts the Tab focus on the next (screenshots).
+## M5.9: --ff-orbital=ALT (after a fast-forward) sets the Orbital Gun's altitude,
+## fires at the nearest enemy in its arc and starts a second slew (screenshots).
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -100,6 +102,7 @@ var _demo_cards_long: bool = false  ## M5.7: --demo-cards=long offers the longes
 var _ff_endless: bool = false
 var _ff_actives: bool = false  # M5.3: fire some tower actives before the screenshot
 var _ff_marks: bool = false  # M5.8
+var _ff_orbital: float = -1.0  # M5.9: altitude for the --ff-orbital shot (< 0 = off)
 ## M2.6 screenshots: --ff-beam=bright|dim stops at the first Sun Lens beam at
 ## full power (panels lit) or dimmed by a shadow on the planet.
 var _ff_beam: String = ""
@@ -122,6 +125,7 @@ var weapon_id: String = ""
 var loadout: LoadoutPanel
 var weapon_view: WeaponView
 var marks: MarkController  # M5.8
+var orbital: OrbitalController  # M5.9
 var _loadout_arg: bool = false
 var _pull_arg: float = -1.0  # M5.2 --pull=P: hold a pull preview (screenshots)
 var _weapon_preset: bool = false  # --weapon / ?weapon: no loadout unless --loadout
@@ -331,7 +335,9 @@ func _select_weapon() -> void:
 ## M5.1: FIRE / X. A mount weapon fires along its mount; a free weapon at the
 ## bearing under the mouse cursor (touch arms it and fires on the next tap).
 func _on_weapon_fire_requested() -> void:
-	if hud.weapon_hud.is_marking():  # M5.8: X = LAUNCH the waiting marks
+	if hud.weapon_hud.is_orbit():  # M5.9: at the focus / cursor in the arc, else along the barrel
+		orbital.fire_key()
+	elif hud.weapon_hud.is_marking():  # M5.8: X = LAUNCH the waiting marks
 		hud.weapon_hud.fire_at(0.0)
 	elif hud.weapon_hud.is_free_aim():
 		var world: Vector2 = camera.screen_to_world(get_viewport().get_mouse_position())
@@ -527,6 +533,9 @@ func _build_scene() -> void:
 	marks = MarkController.new(sim, self)  # M5.8: tap / Tab / T marking for Target Missiles
 	add_child(marks)
 	weapon_view.marks = marks
+	orbital = OrbitalController.new(sim, self)  # M5.9: altitude keys, tap / Tab / T fire for the Orbital Gun
+	add_child(orbital)
+	weapon_view.orbital = orbital
 
 
 func _start_run(new_seed: int) -> void:
@@ -809,6 +818,8 @@ func _on_tapped(screen_pos: Vector2) -> void:
 	# Building happens in the Build view (BRIEF §4.1). In the Watch view a tap on
 	# or near the planet goes to the Build view; elsewhere it only deselects.
 	if marks.tap_enemy(screen_pos):  # M5.8: a tap on an enemy marks it (Watch and Map)
+		return
+	if orbital.tap(screen_pos):  # M5.9: a tap on an enemy or inside the gun's arc fires
 		return
 	if bands.band == BandController.Band.MAP:  # M4.1: pick an enemy planet
 		clear_selection()
@@ -1131,6 +1142,8 @@ func _parse_args() -> void:
 			_ff_actives = true
 		elif arg == "--ff-marks":  # M5.8
 			_ff_marks = true
+		elif arg.begins_with("--ff-orbital="):  # M5.9: altitude, then a shot at the nearest enemy in the arc
+			_ff_orbital = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
@@ -1384,6 +1397,29 @@ func _fast_forward() -> void:
 		for event: Dictionary in sim.drain_events():
 			if str(event.get("type", "")) == "BuildingActivated":
 				actives.on_activated(event)
+	if _ff_orbital >= 0.0:  # M5.9: the barrel mid-slew toward a focus, a shot just fired
+		sim.set_weapon_altitude(_ff_orbital)
+		sim.step_ticks(1)
+		for k: int in 300:  # turn the satellite toward the enemies (rotation aims it)
+			orbital.cycle_focus()
+			if orbital.focus_index >= 0:
+				break
+			sim.rotate_input(1.0)
+			sim.step_ticks(1)
+		sim.rotate_input(0.0)
+		sim.step_ticks(10)
+		orbital.focus_index = -1
+		orbital.cycle_focus()
+		if orbital.focus_index >= 0:
+			sim.fire_weapon_at(orbital.focus_pos, 2.0)
+			sim.step_ticks(4)
+			for event: Dictionary in sim.drain_events():
+				if str(event.get("type", "")) == "WeaponFired":
+					weapon_view.add_tracer(event)
+		orbital.cycle_focus()
+		if orbital.focus_index >= 0:
+			sim.fire_weapon_at(orbital.focus_pos, 2.0)
+			sim.step_ticks(1)
 	if _ff_marks:  # M5.8: missiles in flight, marks waiting, a focus
 		for round: int in 2:
 			for k: int in (1 if round == 0 else 2):

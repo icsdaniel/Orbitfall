@@ -102,7 +102,8 @@ constexpr Named<WeaponStat> kWeaponStats[] = {
     {"damage", WeaponStat::Damage}, {"cooldown", WeaponStat::Cooldown}, {"charges", WeaponStat::Charges},
     {"range", WeaponStat::Range},   {"splash", WeaponStat::Splash},     {"pierce", WeaponStat::Pierce},  // M5.2
     {"shots", WeaponStat::Shots},   {"speed", WeaponStat::Speed},
-    {"salvo", WeaponStat::Salvo},   {"delay", WeaponStat::Delay}};  // M5.8
+    {"salvo", WeaponStat::Salvo},   {"delay", WeaponStat::Delay},  // M5.8
+    {"altitude", WeaponStat::Altitude}, {"arc", WeaponStat::Arc}, {"sweep", WeaponStat::Sweep}};  // M5.9
 // M5.4 planet ability effect kinds.
 constexpr Named<AbilityEffectKind> kAbilityEffectKinds[] = {
     {"ring", AbilityEffectKind::Ring}, {"slow", AbilityEffectKind::Slow},
@@ -1175,6 +1176,44 @@ struct Loader {
   // "range", "splash" }, "branches": [3 x { "id", "name", "nodes": [4 x { "id",
   // "name", "cost" (skill points, default 1), "mods": [{ "stat", "op", "value" }] }] }],
   // "visual": { "color" } }.
+  // M5.9 [[altitude, value], ...]: x strictly ascending and >= 0, y > 0.
+  void read_altitude_curve(const Obj& o, const char* key, float yScale, std::vector<CurvePoint>& out) {
+    const Value* c = o.array(key);
+    if (c == nullptr) return;
+    if (c->array.empty()) o.field_error(key, "must not be empty");
+    double prevX = -1.0;
+    for (const Value& pt : c->array) {
+      if (!pt.is_array() || pt.array.size() != 2 || !pt.array[0].is_number() || !pt.array[1].is_number()) {
+        o.field_error(key, "each point must be [altitude, value]");
+        continue;
+      }
+      const double x = pt.array[0].number, y = pt.array[1].number;
+      if (!o.check_range(key, x, kNonNeg) || !o.check_range(key, y, kPositive)) continue;
+      if (x <= prevX) o.field_error(key, "points must be in strictly ascending altitude order");
+      prevX = x;
+      out.push_back({static_cast<float>(x), static_cast<float>(y * yScale)});
+    }
+  }
+
+  // M5.9 "orbit": {"minAltitude", "startAltitude", "sweepDeg": curve (deg/s),
+  // "reach": curve (x range), "damage": curve (x damage)}; needs stats.altitude
+  // > minAltitude and stats.arc.
+  void read_weapon_orbit(const Obj& o, WeaponDef& w) {
+    const Obj ob = o.object("orbit");
+    if (!ob.valid()) return;
+    w.orbit = true;
+    ob.num("minAltitude", w.minAltitude, kNonNeg);
+    ob.num("startAltitude", w.startAltitude, kNonNeg);
+    read_altitude_curve(ob, "sweepDeg", static_cast<float>(kPi / 180.0), w.sweepCurve);
+    read_altitude_curve(ob, "reach", 1.0f, w.reachCurve);
+    read_altitude_curve(ob, "damage", 1.0f, w.damageCurve);
+    const float top = w.base[WeaponStat::Altitude];
+    if (!(top > w.minAltitude)) o.error("an orbit weapon needs stats.altitude above orbit.minAltitude");
+    if (w.startAltitude < w.minAltitude || w.startAltitude > top)
+      ob.field_error("startAltitude", "must lie in [minAltitude, stats.altitude]");
+    if (!(w.base[WeaponStat::Arc] > 0.0f)) o.error("an orbit weapon needs stats.arc");
+  }
+
   void read_weapon(const Obj& o, const std::string& stem) {
     WeaponDef w;
     if (!read_id(o, stem, db.weaponIds, db.weapons.size(), w.id)) return;
@@ -1206,7 +1245,13 @@ struct Loader {
       else
         w.base[WeaponStat::Salvo] = 1.0f;
       if (st.has("delay")) st.num("delay", w.base[WeaponStat::Delay], Range{0.0, false, 30.0});
+      // M5.9 orbit weapons: highest altitude, firing arc (deg), sweep multiplier.
+      if (st.has("altitude")) st.num("altitude", w.base[WeaponStat::Altitude], kPositive);
+      if (st.has("arc")) st.num("arc", w.base[WeaponStat::Arc], Range{1.0, false, 360.0});
+      w.base[WeaponStat::Sweep] = 1.0f;
+      if (st.has("sweep")) st.num("sweep", w.base[WeaponStat::Sweep], kPositive);
     }
+    if (o.has("orbit")) read_weapon_orbit(o, w);  // M5.9
     if (o.has("marks")) {  // M5.8 { "missileSpeed", "turnRateDeg", "spreadDeg" }
       const Obj mk = o.object("marks");
       if (mk.valid()) {
@@ -1998,6 +2043,18 @@ const char* damage_type_name(DamageType type) {
   for (const auto& dt : kDamageTypes)
     if (dt.value == type) return dt.name;
   return "";
+}
+
+float curveValue(const std::vector<CurvePoint>& c, float x) {  // M5.9
+  if (c.empty()) return 1.0f;
+  if (!(x > c.front().x)) return c.front().y;
+  for (size_t i = 1; i < c.size(); ++i) {
+    if (x <= c[i].x) {
+      const float t = (x - c[i - 1].x) / (c[i].x - c[i - 1].x);
+      return c[i - 1].y + (c[i].y - c[i - 1].y) * t;
+    }
+  }
+  return c.back().y;
 }
 
 const char* weapon_stat_name(WeaponStat stat) {  // M5.1

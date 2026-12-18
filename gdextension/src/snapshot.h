@@ -25,6 +25,7 @@
 #include "systems/sectors.h"
 #include "systems/siege.h"
 #include "systems/shadows.h"
+#include "systems/weapons.h"
 
 namespace orbitfall_binding {
 
@@ -180,6 +181,8 @@ struct Snapshot {
   bool endless = false;
   orbitfall::WeaponState weapon;  // M5.1
   float weaponMarkSize[orbitfall::kMaxWeaponMarks] = {};  // M5.8: marked enemy's radius (0 = a point)
+  orbitfall::OrbitalState weaponOrbit;  // M5.9: the orbit weapon's satellite and stats (with cards)
+  float weaponAltitudeMax = 0.0f;       // M5.9: stats.altitude (with tree nodes)
   orbitfall::AbilityState ability;  // M5.4
   // --- M5.6 XP and cards ---
   float planetHpMax = 0.0f;  // cards may raise it mid-run
@@ -288,6 +291,8 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
   s.waveLoop = w.waveLoop;
   s.endless = w.endless;
   s.weapon = w.weapon;  // M5.1
+  s.weaponOrbit = orbitfall::orbitalState(w);  // M5.9
+  s.weaponAltitudeMax = orbitfall::weaponStats(w)[orbitfall::WeaponStat::Altitude];
   for (uint8_t m = 0; m < w.weapon.markCount; ++m) {  // M5.8
     const uint32_t k = w.weapon.markEnemy[m];
     s.weaponMarkSize[m] = k < w.enemies.count && w.content != nullptr ? w.content->enemies[w.enemies.type[k]].size : 0.0f;

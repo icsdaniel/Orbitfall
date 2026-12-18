@@ -342,6 +342,17 @@ class SimServer : public Node {
   // get_weapon() adds marking, marks, salvo_in, missiles_launched.
   void mark_target(Vector2 world_pos, float tolerance);
   TypedArray<Dictionary> get_weapon_marks() const;
+  // M5.9 orbit weapons (the Orbital Gun). set_weapon_altitude(altitude): the
+  // satellite's altitude above the surface (clamped by the sim to its data
+  // range; any phase). fire_weapon_at(world_pos, tolerance): FireWeaponAt
+  // there (the nearest enemy within `tolerance` world units, else the point);
+  // refused with reason OutOfArc / OutOfRange / ActiveNotReady / WrongPhase.
+  // fire_weapon() fires along the barrel. get_weapon() adds orbit, altitude,
+  // altitude_min, altitude_max, sweep (rad/s), reach, orbit_damage, arc (full,
+  // rad), sat_x / sat_y (world, render-interpolated rotation), sat_angle (the
+  // satellite's normal, world rad), barrel_angle (world rad), queued.
+  void set_weapon_altitude(float altitude);
+  void fire_weapon_at(Vector2 world_pos, float tolerance);
   // --- M5.1 (end) ---
 
   // --- M5.4 planet abilities (begin) ---

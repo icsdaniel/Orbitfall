@@ -73,7 +73,8 @@ const char* const kCommandNames[] = {
     "SelectWeapon", "FireWeapon", "UnlockWeaponNode", "DebugGrantSkillPoints",  // M5.1
     "PickCard",  // M5.6
     "SelectAbility", "ActivateAbility",  // M5.4
-    "MarkTarget"};  // M5.8
+    "MarkTarget",  // M5.8
+    "SetWeaponAltitude", "FireWeaponAt"};  // M5.9
 constexpr int kCommandNameCount = static_cast<int>(sizeof(kCommandNames) / sizeof(kCommandNames[0]));
 static_assert(kCommandNameCount == static_cast<int>(orbitfall::CommandType::Count), "command name table out of date");
 const char* const kRejectNames[] = {
@@ -83,6 +84,7 @@ const char* const kRejectNames[] = {
     "NoCardOffer", "InvalidChoice",  // M5.6
     "NoAbility",                     // M5.4
     "OutOfRange",  // M5.8
+    "OutOfArc",    // M5.9
     "NoTarget"};   // M5.5
 constexpr int kRejectNameCount = static_cast<int>(sizeof(kRejectNames) / sizeof(kRejectNames[0]));
 static_assert(static_cast<int>(orbitfall::RejectReason::NoTarget) == kRejectNameCount - 1,
@@ -293,6 +295,8 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_ability"), &SimServer::get_ability);
   ClassDB::bind_method(D_METHOD("mark_target", "world_pos", "tolerance"), &SimServer::mark_target);  // M5.8
   ClassDB::bind_method(D_METHOD("get_weapon_marks"), &SimServer::get_weapon_marks);
+  ClassDB::bind_method(D_METHOD("set_weapon_altitude", "altitude"), &SimServer::set_weapon_altitude);  // M5.9
+  ClassDB::bind_method(D_METHOD("fire_weapon_at", "world_pos", "tolerance"), &SimServer::fire_weapon_at);
   ClassDB::bind_method(D_METHOD("get_channel"), &SimServer::get_channel);
   ClassDB::bind_method(D_METHOD("get_beams"), &SimServer::get_beams);
   ClassDB::bind_method(D_METHOD("get_site_actives"), &SimServer::get_site_actives);
@@ -1272,7 +1276,33 @@ Dictionary SimServer::get_weapon() const {
   d["marks"] = static_cast<int64_t>(w.markCount);
   d["salvo_in"] = w.markCount > 0 ? w.salvoTimer : 0.0f;
   d["missiles_launched"] = static_cast<int64_t>(w.missilesLaunched);
+  d["orbit"] = def.orbit;  // M5.9
+  if (def.orbit) {
+    const orbitfall::OrbitalState& o = curr_->weaponOrbit;  // with cards
+    d["altitude"] = o.altitude;
+    d["altitude_min"] = def.minAltitude;
+    d["altitude_max"] = curr_->weaponAltitudeMax;
+    d["sweep"] = o.sweep;
+    d["reach"] = o.reach;
+    d["orbit_damage"] = o.damage;
+    d["arc"] = 2.0f * o.halfArc;
+    const float normal = orbitfall::wrapTau(mount + get_planet_rotation());
+    const float r = get_planet_radius() + o.altitude;
+    d["sat_x"] = std::cos(normal) * r;
+    d["sat_y"] = std::sin(normal) * r;
+    d["sat_angle"] = normal;
+    d["barrel_angle"] = orbitfall::wrapTau(normal + w.aim);
+    d["queued"] = static_cast<int64_t>(w.orbitCount);
+  }
   return d;
+}
+
+// --- M5.9 orbit weapons ---
+void SimServer::set_weapon_altitude(float altitude) { queue(orbitfall::cmd::setWeaponAltitude(0, altitude)); }
+
+void SimServer::fire_weapon_at(Vector2 world_pos, float tolerance) {
+  const int32_t tol = tolerance > 0.0f ? static_cast<int32_t>(tolerance + 0.5f) : 0;
+  queue(orbitfall::cmd::fireWeaponAt(0, world_pos.x, world_pos.y, tol));
 }
 
 // --- M5.8 marking weapons ---

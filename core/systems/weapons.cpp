@@ -46,15 +46,14 @@ float segmentCircle(float ax, float ay, float bx, float by, float cx, float cy, 
   return t <= 1.0f ? t : -1.0f;
 }
 
-// The generic fire path: an instant radial shot from the surface.
-void resolveShot(World& world, const WeaponDef& def, const WeaponStats& stats, float bearing) {
+// An instant beam from (ax, ay) along unit (ux, uy) out to `length`: the
+// first enemy disc on it is hit for `damage` (soft counters apply), with
+// `splash` > 0 every disc within it of the impact. Emits WeaponFired.
+void fireBeam(World& world, const WeaponDef& def, float ax, float ay, float ux, float uy, float length,
+              float damage, float splash) {
   const ContentDB& db = *world.content;
   EnemyPool& e = world.enemies;
-  const float r0 = world.planet != nullptr ? world.planet->radius : 0.0f;
-  const float ux = std::cos(bearing), uy = std::sin(bearing);
-  const float ax = ux * r0, ay = uy * r0;
-  const float range = stats[WeaponStat::Range];
-  const float bx = ax + ux * range, by = ay + uy * range;
+  const float bx = ax + ux * length, by = ay + uy * length;
   const float pad = world.maxEnemyRadius;
   uint32_t hit = kInvalidIndex;
   float hitT = 2.0f;
@@ -70,8 +69,6 @@ void resolveShot(World& world, const WeaponDef& def, const WeaponStats& stats, f
                    });
   float endX = bx, endY = by, dealt = 0.0f;
   int32_t hitType = -1;
-  const float damage = stats[WeaponStat::Damage];
-  const float splash = stats[WeaponStat::Splash];
   auto strike = [&](uint32_t k) {
     const float d = damage * typeMultiplier(db, db.enemies[e.type[k]], def.damageType);
     dealt += d;
@@ -94,6 +91,69 @@ void resolveShot(World& world, const WeaponDef& def, const WeaponStats& stats, f
     }
   }
   world.emit(EventType::WeaponFired, world.weapon.def, hitType, endX, endY, dealt);
+}
+
+// The generic fire path: an instant radial shot from the surface.
+void resolveShot(World& world, const WeaponDef& def, const WeaponStats& stats, float bearing) {
+  const float r0 = world.planet != nullptr ? world.planet->radius : 0.0f;
+  const float ux = std::cos(bearing), uy = std::sin(bearing);
+  fireBeam(world, def, ux * r0, uy * r0, ux, uy, stats[WeaponStat::Range], stats[WeaponStat::Damage],
+           stats[WeaponStat::Splash]);
+}
+
+// --- M5.9 orbit weapons ---
+
+// The orbit gun fires one beam from the satellite along its barrel now.
+void fireOrbital(World& world, const WeaponDef& def, const WeaponStats& stats, const OrbitalState& o) {
+  const float a = o.normal + world.weapon.aim;
+  fireBeam(world, def, o.x, o.y, std::cos(a), std::sin(a), o.reach, o.damage, stats[WeaponStat::Splash]);
+}
+
+// Barrel offset (from the normal, clamped into the arc) that points at (x, y).
+float orbitalOffset(const OrbitalState& o, float x, float y) {
+  return clampf(wrapPi(std::atan2(y - o.y, x - o.x) - o.normal), -o.halfArc, o.halfArc);
+}
+
+void dropOrbitShot(WeaponState& w) {
+  for (uint8_t k = 0; k + 1 < w.orbitCount; ++k) {
+    w.orbitX[k] = w.orbitX[k + 1];
+    w.orbitY[k] = w.orbitY[k + 1];
+    w.orbitEnemy[k] = w.orbitEnemy[k + 1];
+  }
+  --w.orbitCount;
+}
+
+// Waiting shots follow their enemies; the barrel slews toward the first at
+// the sweep speed and fires each one it reaches (several per tick if the
+// slew budget allows).
+void slewOrbital(World& world, const WeaponDef& def, const WeaponStats& stats, float dt) {
+  WeaponState& w = world.weapon;
+  const EnemyPool& e = world.enemies;
+  for (uint8_t m = 0; m < w.orbitCount; ++m) {
+    const uint32_t k = w.orbitEnemy[m];
+    if (k == kInvalidIndex) continue;
+    if (k >= e.count || (e.flags[k] & kEnemyDead)) {
+      w.orbitEnemy[m] = kInvalidIndex;  // gone: the shot goes to where it was
+      continue;
+    }
+    w.orbitX[m] = e.posX[k];
+    w.orbitY[m] = e.posY[k];
+  }
+  const OrbitalState o = orbitalState(world);
+  float budget = o.sweep * dt;
+  while (w.orbitCount > 0) {
+    const float want = orbitalOffset(o, w.orbitX[0], w.orbitY[0]);
+    const float diff = want - w.aim;
+    if (std::fabs(diff) > budget) {
+      w.aim += diff > 0.0f ? budget : -budget;
+      break;
+    }
+    budget -= std::fabs(diff);
+    w.aim = want;
+    fireOrbital(world, def, stats, o);
+    ++w.shotsFired;
+    dropOrbitShot(w);
+  }
 }
 
 // --- M5.8 marking weapons ---
@@ -369,6 +429,129 @@ bool weaponMountLit(const World& world) {
   return !isShaded(world.shade.data(), world.shadeCount, radius * std::sin(angle - world.sunBearing));
 }
 
+OrbitalState orbitalStatsAt(const WeaponDef& def, const WeaponStats& stats, float altitude) {
+  OrbitalState o;
+  const float top = stats[WeaponStat::Altitude] > def.minAltitude ? stats[WeaponStat::Altitude] : def.minAltitude;
+  o.altitude = clampf(altitude, def.minAltitude, top);
+  o.halfArc = 0.5f * stats[WeaponStat::Arc] * (kPi / 180.0f);
+  if (o.halfArc > kPi) o.halfArc = kPi;
+  o.sweep = curveValue(def.sweepCurve, o.altitude) * stats[WeaponStat::Sweep];
+  o.reach = curveValue(def.reachCurve, o.altitude) * stats[WeaponStat::Range];
+  o.damage = curveValue(def.damageCurve, o.altitude) * stats[WeaponStat::Damage];
+  return o;
+}
+
+OrbitalState orbitalState(const World& world) {
+  const WeaponDef* def = pickedDef(world);
+  if (def == nullptr || !def->orbit) return OrbitalState();
+  OrbitalState o = orbitalStatsAt(*def, weaponStats(world), world.weapon.altitude);
+  o.normal = weaponMountAngle(world);
+  const float r = (world.planet != nullptr ? world.planet->radius : 0.0f) + o.altitude;
+  o.x = std::cos(o.normal) * r;
+  o.y = std::sin(o.normal) * r;
+  return o;
+}
+
+bool pointLit(const World& world, float x, float y) {
+  if (world.planet == nullptr || world.sun == nullptr) return false;
+  const float sx = std::cos(world.sunBearing), sy = std::sin(world.sunBearing);
+  const float along = x * sx + y * sy;  // toward the sun
+  const float across = sx * y - sy * x;  // beam space (shadows.h)
+  if (std::fabs(across) > 0.5f * world.beamWidth()) return false;
+  if (along <= 0.0f && std::fabs(across) < world.planet->radius) return false;  // the planet's own shadow
+  // Casters between the point and the sun (enemies flagged shadowCaster,
+  // living enemy planets) shade it.
+  if (world.content != nullptr) {
+    const EnemyPool& e = world.enemies;
+    for (uint32_t i = 0; i < e.count; ++i) {
+      const EnemyDef& d = world.content->enemies[e.type[i]];
+      if (!d.shadowCaster || (e.flags[i] & kEnemyDead)) continue;
+      if (e.posX[i] * sx + e.posY[i] * sy <= along) continue;
+      if (std::fabs(sx * e.posY[i] - sy * e.posX[i] - across) <= d.size) return false;
+    }
+    for (uint32_t i = 0; i < world.enemyPlanetCount; ++i) {
+      const EnemyPlanetState& p = world.enemyPlanets[i];
+      if (!p.alive || p.x * sx + p.y * sy <= along) continue;
+      const float r = world.content->enemyPlanets[static_cast<size_t>(p.def)].radius;
+      if (std::fabs(sx * p.y - sy * p.x - across) <= r) return false;
+    }
+  }
+  return true;
+}
+
+bool setWeaponAltitude(World& world, float altitude) {
+  if (world.content == nullptr) return false;
+  const CommandType type = CommandType::SetWeaponAltitude;
+  const WeaponDef* def = pickedDef(world);
+  if (def == nullptr) {
+    reject(world, type, RejectReason::NoWeapon);
+    return false;
+  }
+  if (!def->orbit) {
+    reject(world, type, RejectReason::NotAllowed, world.weapon.def);
+    return false;
+  }
+  world.weapon.altitude = orbitalStatsAt(*def, weaponStats(world), altitude).altitude;
+  return true;
+}
+
+bool fireWeaponAt(World& world, float x, float y, float tolerance) {
+  if (world.content == nullptr) return false;
+  const CommandType type = CommandType::FireWeaponAt;
+  const WeaponDef* def = pickedDef(world);
+  WeaponState& w = world.weapon;
+  if (def == nullptr) {
+    reject(world, type, RejectReason::NoWeapon);
+    return false;
+  }
+  if (!def->orbit) {
+    reject(world, type, RejectReason::NotAllowed, w.def);
+    return false;
+  }
+  if (!world.running()) {
+    reject(world, type, RejectReason::WrongPhase, w.def);
+    return false;
+  }
+  const ContentDB& db = *world.content;
+  const EnemyPool& e = world.enemies;
+  uint32_t pick = kInvalidIndex;
+  float best = tolerance;
+  for (uint32_t k = 0; k < e.count; ++k) {
+    if (e.flags[k] & kEnemyDead) continue;
+    const float dx = e.posX[k] - x, dy = e.posY[k] - y;
+    const float gap = std::sqrt(dx * dx + dy * dy) - db.enemies[e.type[k]].size;
+    if (gap < best || (pick == kInvalidIndex && gap <= best)) {
+      best = gap;
+      pick = k;
+    }
+  }
+  const float tx = pick != kInvalidIndex ? e.posX[pick] : x;
+  const float ty = pick != kInvalidIndex ? e.posY[pick] : y;
+  const float size = pick != kInvalidIndex ? db.enemies[e.type[pick]].size : 0.0f;
+  const OrbitalState o = orbitalState(world);
+  const float off = wrapPi(std::atan2(ty - o.y, tx - o.x) - o.normal);
+  if (std::fabs(off) > o.halfArc) {
+    reject(world, type, RejectReason::OutOfArc, w.def, off);
+    return false;
+  }
+  const float dist = std::sqrt((tx - o.x) * (tx - o.x) + (ty - o.y) * (ty - o.y));
+  if (dist - size > o.reach) {
+    reject(world, type, RejectReason::OutOfRange, w.def, dist);
+    return false;
+  }
+  if (w.charges == 0 || w.orbitCount >= kMaxWeaponShots) {
+    reject(world, type, RejectReason::ActiveNotReady, w.def, w.recharge);
+    return false;
+  }
+  --w.charges;
+  if (w.recharge <= 0.0f) w.recharge = weaponStats(world)[WeaponStat::Cooldown];
+  const uint8_t m = w.orbitCount++;
+  w.orbitX[m] = tx;
+  w.orbitY[m] = ty;
+  w.orbitEnemy[m] = pick;
+  return true;
+}
+
 bool selectWeapon(World& world, int32_t weapon) {
   if (world.content == nullptr) return false;
   const CommandType type = CommandType::SelectWeapon;
@@ -391,6 +574,10 @@ bool selectWeapon(World& world, int32_t weapon) {
   w.markCount = 0;  // M5.8
   w.salvoTimer = 0.0f;
   w.launchNow = false;
+  const WeaponDef& def = world.content->weapons[static_cast<size_t>(weapon)];  // M5.9
+  w.altitude = def.orbit ? def.startAltitude : 0.0f;
+  w.aim = 0.0f;
+  w.orbitCount = 0;
   world.emit(EventType::WeaponSelected, weapon);
   return true;
 }
@@ -489,8 +676,13 @@ bool markTarget(World& world, float x, float y, float tolerance) {
 
 void weaponEnemyRemoved(World& world, uint32_t removed, uint32_t moved) {
   const WeaponDef* def = pickedDef(world);
-  if (def == nullptr || !def->marks) return;
+  if (def == nullptr) return;
   WeaponState& w = world.weapon;
+  for (uint8_t m = 0; m < w.orbitCount; ++m) {  // M5.9: a gone target leaves its shot on the point
+    if (w.orbitEnemy[m] == removed) w.orbitEnemy[m] = kInvalidIndex;
+    else if (w.orbitEnemy[m] == moved) w.orbitEnemy[m] = removed;
+  }
+  if (!def->marks) return;
   const uint8_t maxCharges = static_cast<uint8_t>(weaponStats(world)[WeaponStat::Charges]);
   for (uint8_t m = 0; m < w.markCount;) {
     if (w.markEnemy[m] == removed) {  // its enemy is gone: the mark drops, the charge comes back
@@ -555,10 +747,22 @@ bool weaponLevelUp(World& world, uint32_t levelUps) {
 void weapons(World& world, float dt) {
   if (world.content == nullptr) return;
   WeaponState& w = world.weapon;
-  w.lit = weaponMountLit(world);
+  const WeaponDef* picked = pickedDef(world);
+  if (picked != nullptr && picked->orbit) {  // M5.9: the satellite's own light
+    const OrbitalState o = orbitalState(world);
+    w.lit = pointLit(world, o.x, o.y);
+  } else {
+    w.lit = weaponMountLit(world);
+  }
   if (!world.running()) {
     // M5.8: marks do not outlive their wave; their charges come back.
     if (w.markCount > 0 || w.launchNow) clearMarks(world, static_cast<uint8_t>(weaponStats(world)[WeaponStat::Charges]));
+    if (w.orbitCount > 0) {  // M5.9: neither do waiting orbit shots
+      const uint32_t back = w.charges + w.orbitCount;
+      const uint32_t most = static_cast<uint32_t>(weaponStats(world)[WeaponStat::Charges]);
+      w.charges = static_cast<uint8_t>(back < most ? back : most);
+      w.orbitCount = 0;
+    }
     return;
   }
   w.locked = true;  // the first wave runs: the pick is fixed for the run
@@ -566,6 +770,12 @@ void weapons(World& world, float dt) {
   if (def == nullptr) return;
   const WeaponStats stats = weaponStats(world);
   const bool launches = stats[WeaponStat::Speed] > 0.0f;  // M5.2: real projectiles
+  if (def->orbit) {  // M5.9: FireWeapon = along the barrel now; taps slew first
+    const OrbitalState o = orbitalState(world);
+    for (uint8_t i = 0; i < w.pending; ++i) fireOrbital(world, *def, stats, o);
+    w.pending = 0;
+    slewOrbital(world, *def, stats, dt);
+  }
   for (uint8_t i = 0; i < w.pending; ++i) {
     if (launches) launchVolley(world, *def, stats, w.pendingBearing[i], w.pendingPower[i]);
     else resolveShot(world, *def, stats, w.pendingBearing[i]);
@@ -677,6 +887,17 @@ void hashWeapon(const World& world, Hasher& h) {
   h.add(w.shotsFired);
   h.add(w.pending);
   h.add(w.hits);  // M5.2
+  const WeaponDef* def = pickedDef(world);
+  if (def != nullptr && def->orbit) {  // M5.9: only for orbit weapons
+    h.add(w.altitude);
+    h.add(w.aim);
+    h.add(w.orbitCount);
+    for (uint8_t m = 0; m < w.orbitCount; ++m) {
+      h.add(w.orbitX[m]);
+      h.add(w.orbitY[m]);
+      h.add(w.orbitEnemy[m]);
+    }
+  }
   if (w.marksPlaced == 0) return;  // M5.8: only once a mark was placed
   h.add(w.markCount);
   for (uint8_t m = 0; m < w.markCount; ++m) {
