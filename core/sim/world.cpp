@@ -117,6 +117,7 @@ void initWorld(World& world, const SimConfig& config) {
   world.waveLoop = 0;
   world.endless = false;
   world.enemyToughness = 1.0f;
+  world.weapon = WeaponState();  // M5.1
   world.commandsApplied = 0;
   world.commandDigest = 0;
   // Re-reserve only when the capacity changes, so a restart does not allocate.
@@ -264,6 +265,7 @@ uint64_t hashWorld(const World& world) {
       h.add(shell.planet);
     }
   }
+  hashWeapon(world, h);  // M5.1
   if (world.waveLoop > 0 || world.endless) {
     h.add(world.waveLoop);
     h.add(world.endless);

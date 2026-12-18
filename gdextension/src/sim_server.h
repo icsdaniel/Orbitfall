@@ -289,6 +289,37 @@ class SimServer : public Node {
   bool is_endless() const { return curr_->endless; }
   // --- M4.4 (end) ---
 
+  // --- M5.1 active weapons (begin) ---
+  // Every weapon in content order: {index, id, name, description, aim ("mount"
+  // fires along the mount, so rotation aims it; "free" at any bearing),
+  // damage_type, color (palette key), stats {damage, cooldown, charges, range,
+  // splash}, branches: [{id, name, nodes: [{id, name, cost, mods: [{stat, op,
+  // value}]}]}]}.
+  TypedArray<Dictionary> get_weapon_defs() const;
+  // Commands. select_weapon: before the first wave only (the pick then lasts
+  // the run); emits WeaponSelected {a: index}. fire_weapon(bearing): the only
+  // way a weapon fires (no auto-fire); bearing (world rad) is used by "free"
+  // weapons. Emits WeaponFired {a, b: enemy type hit or -1, x/y: end of the
+  // shot, value: damage} or CommandRejected {b: 13 NoWeapon, 12 not ready, 7
+  // between waves; x: 14}. unlock_weapon_node: the next node of a branch, for
+  // its cost in skill points; WeaponNodeUnlocked {a: branch, b: node, value:
+  // points left}. debug_grant_skill_points: SkillPointsGranted {a: unspent}.
+  void select_weapon(int64_t index);
+  void fire_weapon(float bearing);
+  void unlock_weapon_node(int64_t branch, int64_t node);
+  void debug_grant_skill_points(int64_t points);
+  // The run's weapon: {index (-1 = none picked), id, name, aim, locked,
+  // charges, charges_max, recharge (s left at 1x), recharge_frac (0..1 of the
+  // charge being refilled), lit (recharging lightChargeMult x faster),
+  // light_mult, mount_angle (world rad, interpolated), skill_points,
+  // points_granted, shots_fired, nodes (PackedInt32Array per branch), stats}.
+  Dictionary get_weapon() const;
+  // The picked weapon's tree, branch by branch: [{branch, branch_name, node,
+  // id, name, cost, unlocked, next (the branch's next node), can_unlock,
+  // mods, changes: [{stat, before, after}] (stats now -> with this node)}].
+  TypedArray<Dictionary> get_weapon_tree() const;
+  // --- M5.1 (end) ---
+
   // --- extras (not in CONTRACT.md) ---
   // Colours for palette keys that are not colour tiers ("enemy.eclipser"); default white.
   void set_palette(const Dictionary& colors);

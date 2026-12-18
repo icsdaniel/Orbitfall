@@ -48,6 +48,9 @@ var codex: CodexPanel
 var instability: InstabilityMeter
 ## M5.3: tower actives quick-bar (bottom centre, above the hint).
 var quick_bar: QuickBar
+## M5.1: the run's weapon (FIRE, charges, SKILLS) and its skill tree.
+var weapon_hud: WeaponHud
+var skill_tree: SkillTreePanel
 
 var _stardust: Label
 var _income: Label
@@ -176,6 +179,17 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	for def: Dictionary in _enemy_defs:
 		_enemy_names[str(def.get("id", ""))] = str(def.get("name", def.get("id", "")))
 
+	weapon_hud = WeaponHud.new()  # M5.1: above the rotate buttons (left thumb)
+	weapon_hud.sim = sim
+	_pin(weapon_hud, 0.0, 1.0, Vector2(16.0, -172.0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BEGIN)
+	skill_tree = SkillTreePanel.new()
+	skill_tree.sim = sim
+	_pin(skill_tree, 0.5, 0.5, Vector2.ZERO, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH)
+	weapon_hud.skills_requested.connect(skill_tree.toggle)
+	skill_tree.unlock_requested.connect(func(branch: int, node: int) -> void:
+		if sim.has_method(&"unlock_weapon_node"):
+			sim.unlock_weapon_node(branch, node))
+
 	codex = CodexPanel.new()
 	codex.name = "CodexPanel"
 	codex.build_from(sim)
@@ -200,6 +214,7 @@ func refresh() -> void:
 	var phase: int = sim.get_phase()
 	var stardust: float = sim.get_stardust()
 	var income: float = sim.get_income_per_second()
+	weapon_hud.refresh()  # M5.1
 	if sim.has_method(&"get_instability"):  # M2.7: drills earn too
 		var info: Dictionary = sim.get_instability()
 		income += float(info.get("drill_income", 0.0))

@@ -1,0 +1,27 @@
+{
+  "id": "target_missiles", "name": "Target Missiles",
+  "description": "A rack of missiles fired at any bearing you pick. Several charges, slow reload.",
+  "aim": "free", "damageType": "explosive",
+  "stats": {"damage": 4, "cooldown": 8, "charges": 3, "range": 550, "splash": 24},
+  "branches": [
+    { "id": "warhead", "name": "Warhead", "nodes": [
+      {"id": "shaped_charge", "name": "Shaped Charge", "cost": 1, "mods": [{"stat": "damage", "op": "add", "value": 1}]},
+      {"id": "wide_blast", "name": "Wide Blast", "cost": 1, "mods": [{"stat": "splash", "op": "mul", "value": 1.25}]},
+      {"id": "cluster_head", "name": "Cluster Head", "cost": 1, "mods": [{"stat": "damage", "op": "mul", "value": 1.25}]},
+      {"id": "thermobaric", "name": "Thermobaric", "cost": 2, "mods": [{"stat": "splash", "op": "mul", "value": 1.4}, {"stat": "damage", "op": "mul", "value": 1.2}]}
+    ] },
+    { "id": "rack", "name": "Rack", "nodes": [
+      {"id": "fast_loader", "name": "Fast Loader", "cost": 1, "mods": [{"stat": "cooldown", "op": "mul", "value": 0.9}]},
+      {"id": "extra_tube", "name": "Extra Tube", "cost": 1, "mods": [{"stat": "charges", "op": "add", "value": 1}]},
+      {"id": "auto_loader", "name": "Auto Loader", "cost": 1, "mods": [{"stat": "cooldown", "op": "mul", "value": 0.85}]},
+      {"id": "full_salvo", "name": "Full Salvo", "cost": 2, "mods": [{"stat": "charges", "op": "add", "value": 2}]}
+    ] },
+    { "id": "guidance", "name": "Guidance", "nodes": [
+      {"id": "long_burn", "name": "Long Burn", "cost": 1, "mods": [{"stat": "range", "op": "mul", "value": 1.15}]},
+      {"id": "booster", "name": "Booster", "cost": 1, "mods": [{"stat": "range", "op": "add", "value": 80}]},
+      {"id": "proximity_fuse", "name": "Proximity Fuse", "cost": 1, "mods": [{"stat": "splash", "op": "add", "value": 8}]},
+      {"id": "deep_strike", "name": "Deep Strike", "cost": 2, "mods": [{"stat": "range", "op": "mul", "value": 1.3}]}
+    ] }
+  ],
+  "visual": {"color": "weapon.target_missiles"}
+}

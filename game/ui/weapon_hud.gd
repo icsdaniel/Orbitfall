@@ -1,0 +1,161 @@
+class_name WeaponHud
+extends PanelContainer
+## M5.1 the run's weapon on the HUD: name, charge pips, the recharge bar (with
+## "2x LIT" while the mount is in the light), FIRE and SKILLS (with the unspent
+## skill points). A weapon fires only from the player (Q2): FIRE or X. A
+## "mount" weapon fires along its mount at once (rotation aims it); a "free"
+## weapon arms on FIRE and fires at the next tap on the screen (mouse: X fires
+## at the cursor). K or SKILLS opens the skill tree. Hidden until a weapon is picked.
+
+signal fire_requested  # a mount weapon, or X with no cursor
+signal skills_requested
+
+var sim: Node
+## True while a free-aim weapon waits for the tap that names its target.
+var armed: bool = false
+
+var _name: Label
+var _pips: Label
+var _bar: ProgressBar
+var _lit: Label
+var fire_button: Button
+var skills_button: Button
+var _info: Dictionary = {}
+
+
+func _init() -> void:
+	name = "WeaponHud"
+	add_theme_stylebox_override(&"panel", UiKit.panel_style())
+	visible = false
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 4)
+	add_child(box)
+	var head: HBoxContainer = HBoxContainer.new()
+	head.add_theme_constant_override(&"separation", 10)
+	box.add_child(head)
+	_name = UiKit.label("", 22)
+	head.add_child(_name)
+	_pips = UiKit.label("", 22, Palette.LIT)
+	head.add_child(_pips)
+	_lit = UiKit.label("", 18, Palette.LIT)
+	head.add_child(_lit)
+	_bar = ProgressBar.new()
+	_bar.show_percentage = false
+	_bar.custom_minimum_size = Vector2(220.0, 10.0)
+	_bar.max_value = 1.0
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_bar)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 10)
+	box.add_child(row)
+	fire_button = UiKit.button("FIRE  X", Vector2(130.0, 64.0), Color(0.50, 0.22, 0.16))
+	fire_button.name = "Fire"
+	fire_button.pressed.connect(_on_fire_pressed)
+	row.add_child(fire_button)
+	skills_button = UiKit.button("SKILLS  K", Vector2(150.0, 64.0), Color(0.20, 0.24, 0.42))
+	skills_button.name = "Skills"
+	skills_button.add_theme_font_size_override(&"font_size", 20)
+	skills_button.pressed.connect(func() -> void: skills_requested.emit())
+	row.add_child(skills_button)
+
+
+## Pulls SimServer.get_weapon() into the widget.
+func refresh() -> void:
+	if sim == null or not sim.has_method(&"get_weapon"):
+		visible = false
+		return
+	_info = sim.get_weapon()
+	var picked: bool = int(_info.get("index", -1)) >= 0
+	visible = picked
+	if not picked:
+		armed = false
+		return
+	var charges: int = int(_info.get("charges", 0))
+	var most: int = int(_info.get("charges_max", 1))
+	_name.text = str(_info.get("name", ""))
+	_name.add_theme_color_override(&"font_color", Palette.NAMED.get(str(_info.get("color", "")), Palette.TEXT))
+	_pips.text = "●".repeat(charges) + "○".repeat(maxi(most - charges, 0))
+	_bar.value = float(_info.get("recharge_frac", 1.0)) if charges < most else 1.0
+	_lit.text = ("%sx LIT" % num(float(_info.get("light_mult", 2.0)))) if bool(_info.get("lit", false)) else "dark"
+	_lit.add_theme_color_override(&"font_color", Palette.LIT if bool(_info.get("lit", false)) else Palette.TEXT_DIM)
+	fire_button.disabled = charges <= 0 or int(sim.get_phase()) != 1
+	if fire_button.disabled:
+		armed = false
+	fire_button.text = "TAP TARGET" if armed else "FIRE  X"
+	var points: int = int(_info.get("skill_points", 0))
+	skills_button.text = "SKILLS (%d)" % points if points > 0 else "SKILLS  K"
+
+
+func is_free_aim() -> bool:
+	return str(_info.get("aim", "mount")) == "free"
+
+
+## Fires at `bearing` (world rad); a mount weapon ignores it.
+func fire_at(bearing: float) -> void:
+	armed = false
+	if sim != null and sim.has_method(&"fire_weapon"):
+		sim.fire_weapon(bearing)
+
+
+func _on_fire_pressed() -> void:
+	if is_free_aim():
+		armed = not armed
+	else:
+		fire_requested.emit()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key: InputEventKey = event as InputEventKey
+	if key == null or not key.pressed or key.echo or not visible:
+		return
+	var code: int = key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
+	if code == KEY_X:
+		fire_requested.emit()
+		get_viewport().set_input_as_handled()
+	elif code == KEY_K:
+		skills_requested.emit()
+		get_viewport().set_input_as_handled()
+
+
+## Short number: 8, 1.5, 0.25.
+static func num(v: float) -> String:
+	if is_equal_approx(v, roundf(v)):
+		return "%d" % roundi(v)
+	return (("%.1f" if absf(v) >= 10.0 else "%.2f") % v).rstrip("0").rstrip(".")
+
+
+const STAT_NAMES: Dictionary[String, String] = {
+	"damage": "Damage", "cooldown": "Reload", "charges": "Charges", "range": "Range", "splash": "Splash"}
+
+
+## "Damage +25%", "Charges +1", "Reload -10%" for one {stat, op, value} modifier.
+static func mod_text(mod: Dictionary) -> String:
+	var stat: String = STAT_NAMES.get(str(mod.get("stat", "")), str(mod.get("stat", "")))
+	var value: float = float(mod.get("value", 0.0))
+	if str(mod.get("op", "")) == "mul":
+		var pct: int = roundi((value - 1.0) * 100.0)
+		return "%s %s%d%%" % [stat, "+" if pct >= 0 else "", pct]
+	return "%s %s%s" % [stat, "+" if value >= 0.0 else "", num(value)]
+
+
+## "Damage 8 > 10" for one {stat, before, after} change.
+static func change_text(change: Dictionary) -> String:
+	var stat: String = STAT_NAMES.get(str(change.get("stat", "")), str(change.get("stat", "")))
+	return "%s %s > %s" % [stat, num(float(change.get("before", 0.0))), num(float(change.get("after", 0.0)))]
+
+
+## Toast for a refused weapon command (CommandRejected with x = 14 FireWeapon
+## or 15 UnlockWeaponNode), "" for other commands.
+static func reject_text(command: int, reason: int) -> String:
+	if command == 14:
+		match reason:
+			13:
+				return "No weapon picked"
+			12:
+				return "Weapon reloading"
+			7:
+				return "Weapons fire during a wave"
+		return "Can't fire now"
+	if command == 15:
+		return "Not enough skill points" if reason == 4 else "Unlock the node before it first"
+	return ""

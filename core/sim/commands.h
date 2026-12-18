@@ -22,6 +22,11 @@ enum class CommandType : uint8_t {
   DebugDamageEnemyPlanet,  // M4.2 (debug): slot = enemy planet index, value = damage
   ScoutEnemyPlanet,        // M4.3: slot = enemy planet index; costs rules.scoutCost
   ContinueEndless,  // M4.4: no payload; only in Phase::Won, starts endless (systems/endless.h)
+  // M5.1 active weapons (systems/weapons.h)
+  SelectWeapon,      // id = weapon index; before the first wave only
+  FireWeapon,        // value = world bearing (rad; free-aim weapons only)
+  UnlockWeaponNode,  // slot = branch, id = node
+  DebugGrantSkillPoints,  // id = points (debug and tests; M5.6 grants them from levels)
   Count
 };
 
@@ -105,6 +110,27 @@ inline Command scoutEnemyPlanet(uint32_t tick, int32_t index) {  // M4.3
   return c;
 }
 inline Command continueEndless(uint32_t tick) { return make(tick, CommandType::ContinueEndless); }  // M4.4
+inline Command selectWeapon(uint32_t tick, int32_t weapon) {  // M5.1
+  Command c = make(tick, CommandType::SelectWeapon);
+  c.id = weapon;
+  return c;
+}
+inline Command fireWeapon(uint32_t tick, float bearing = 0.0f) {  // M5.1
+  Command c = make(tick, CommandType::FireWeapon);
+  c.value = bearing;
+  return c;
+}
+inline Command unlockWeaponNode(uint32_t tick, int32_t branch, int32_t node) {  // M5.1
+  Command c = make(tick, CommandType::UnlockWeaponNode);
+  c.slot = branch;
+  c.id = node;
+  return c;
+}
+inline Command debugGrantSkillPoints(uint32_t tick, int32_t points) {  // M5.1
+  Command c = make(tick, CommandType::DebugGrantSkillPoints);
+  c.id = points;
+  return c;
+}
 }  // namespace cmd
 
 // Pending commands ordered by tick; commands with equal ticks keep push order.
