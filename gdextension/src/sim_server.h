@@ -317,14 +317,16 @@ class SimServer : public Node {
   // its cost in skill points; WeaponNodeUnlocked {a: branch, b: node, value:
   // points left}. debug_grant_skill_points: SkillPointsGranted {a: unspent}.
   void select_weapon(int64_t index);
-  void fire_weapon(float bearing);
+  void fire_weapon(float bearing, float power = 1.0f);  // M5.2: power = pull in [0, 1]
   void unlock_weapon_node(int64_t branch, int64_t node);
   void debug_grant_skill_points(int64_t points);
   // The run's weapon: {index (-1 = none picked), id, name, aim, locked,
   // charges, charges_max, recharge (s left at 1x), recharge_frac (0..1 of the
   // charge being refilled), lit (recharging lightChargeMult x faster),
   // light_mult, mount_angle (world rad, interpolated), skill_points,
-  // points_granted, shots_fired, nodes (PackedInt32Array per branch), stats}.
+  // points_granted, shots_fired, nodes (PackedInt32Array per branch), stats;
+  // M5.2: has_power, range_min / range_max (range at no / full pull), spread
+  // (rad between volley shots), hits}.
   Dictionary get_weapon() const;
   // The picked weapon's tree, branch by branch: [{branch, branch_name, node,
   // id, name, cost, unlocked, next (the branch's next node), can_unlock,

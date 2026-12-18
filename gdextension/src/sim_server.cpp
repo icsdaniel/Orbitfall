@@ -269,7 +269,8 @@ void SimServer::_bind_methods() {
   // M5.1 active weapons
   ClassDB::bind_method(D_METHOD("get_weapon_defs"), &SimServer::get_weapon_defs);
   ClassDB::bind_method(D_METHOD("select_weapon", "index"), &SimServer::select_weapon);
-  ClassDB::bind_method(D_METHOD("fire_weapon", "bearing"), &SimServer::fire_weapon, DEFVAL(0.0f));
+  ClassDB::bind_method(D_METHOD("fire_weapon", "bearing", "power"), &SimServer::fire_weapon, DEFVAL(0.0f),
+                       DEFVAL(1.0f));  // M5.2 power
   ClassDB::bind_method(D_METHOD("unlock_weapon_node", "branch", "node"), &SimServer::unlock_weapon_node);
   ClassDB::bind_method(D_METHOD("debug_grant_skill_points", "points"), &SimServer::debug_grant_skill_points);
   ClassDB::bind_method(D_METHOD("get_weapon"), &SimServer::get_weapon);
@@ -1202,7 +1203,7 @@ void SimServer::select_weapon(int64_t index) {
   queue(orbitfall::cmd::selectWeapon(0, static_cast<int32_t>(index)));
 }
 
-void SimServer::fire_weapon(float bearing) { queue(orbitfall::cmd::fireWeapon(0, bearing)); }
+void SimServer::fire_weapon(float bearing, float power) { queue(orbitfall::cmd::fireWeapon(0, bearing, power)); }
 
 void SimServer::unlock_weapon_node(int64_t branch, int64_t node) {
   queue(orbitfall::cmd::unlockWeaponNode(0, static_cast<int32_t>(branch), static_cast<int32_t>(node)));
@@ -1241,6 +1242,13 @@ Dictionary SimServer::get_weapon() const {
   const float cd = stats[orbitfall::WeaponStat::Cooldown];
   d["recharge_frac"] = w.recharge > 0.0f && cd > 0.0f ? 1.0f - w.recharge / cd : 1.0f;
   d["stats"] = weapon_stats_dict(stats);
+  // M5.2 pull-to-power: the range and speed at no pull and at a full pull,
+  // and the spread of a volley, so the client can draw the trajectory preview.
+  d["has_power"] = def.hasPower;
+  d["range_min"] = orbitfall::weaponLaunch(def, stats, 0.0f).range;
+  d["range_max"] = orbitfall::weaponLaunch(def, stats, 1.0f).range;
+  d["spread"] = def.spread;
+  d["hits"] = static_cast<int64_t>(w.hits);
   return d;
 }
 
