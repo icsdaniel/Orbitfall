@@ -1,0 +1,8 @@
+{
+  "id": "nimble_spin",
+  "name": "Nimble Spin",
+  "text": "The planet turns and accelerates 10% faster.",
+  "weight": 8,
+  "maxStacks": 3,
+  "effects": [{ "stat": "rotationSpeed", "mul": 1.1 }]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "hardened_shields",
+  "name": "Hardened Shields",
+  "text": "Shields hold 20% more energy.",
+  "weight": 6,
+  "maxStacks": 3,
+  "effects": [{ "stat": "shieldEnergy", "mul": 1.2}]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "gyroscope",
+  "name": "Gyroscope",
+  "text": "The planet turns 20% faster; towers fire 5% faster.",
+  "weight": 12,
+  "maxStacks": 1,
+  "evolution": true,
+  "requires": { "cards": [{ "card": "nimble_spin", "stacks": "max" }] },
+  "effects": [
+    { "stat": "rotationSpeed", "mul": 1.2 },
+    { "stat": "fireRate", "mul": 1.05, "kinds": ["tower"] }
+  ]
+}

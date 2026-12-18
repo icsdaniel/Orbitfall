@@ -1,0 +1,8 @@
+{
+  "id": "extra_magazine",
+  "name": "Extra Magazine",
+  "text": "Your weapon holds 1 more charge.",
+  "weight": 4,
+  "maxStacks": 2,
+  "effects": [{ "stat": "weaponCharges", "add": 1 }]
+}

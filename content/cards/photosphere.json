@@ -1,0 +1,13 @@
+{
+  "id": "photosphere",
+  "name": "Photosphere",
+  "text": "Towers in the sun beam deal 15% more damage; lit recharge 15% faster.",
+  "weight": 12,
+  "maxStacks": 1,
+  "evolution": true,
+  "requires": { "cards": [{ "card": "sunforged", "stacks": "max" }, { "card": "sun_charged", "stacks": 1 }] },
+  "effects": [
+    { "stat": "litDamage", "mul": 1.15, "kinds": ["tower"] },
+    { "stat": "lightCharge", "mul": 1.15 }
+  ]
+}

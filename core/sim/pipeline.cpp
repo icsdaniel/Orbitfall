@@ -56,6 +56,7 @@ Pipeline defaultPipeline() {
   p.add("income", income);
   p.add("abilities", abilities);  // M2.6: active ability timers (light-charged)
   p.add("levels", levels);        // M5.6: XP level-ups, evolution unlocks, card offers between waves
+  p.add("cardRegen", cardRegen);  // M5.7: planetRegen card stat
   p.add("cleanup", cleanup);
   p.add("waveFlow", waveFlow);
   p.add("advanceClock", advanceClock);

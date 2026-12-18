@@ -5,6 +5,7 @@
 
 #include "sim/mathx.h"
 #include "sim/world.h"
+#include "systems/cards.h"
 
 namespace orbitfall {
 
@@ -55,7 +56,7 @@ int coveringShield(const World& world, float bearing, float dist) {
     if (def.kind != BuildingKind::Shield) continue;
     if (dist >= 0.0f && dist > shieldDomeRadius(world, def)) continue;
     const float centre = world.siteAngle(s) + world.planetRotation;
-    if (std::fabs(wrapPi(bearing - centre)) > 0.5f * def.shield.width) continue;
+    if (std::fabs(wrapPi(bearing - centre)) > 0.5f * shieldWidth(world, def)) continue;  // M5.7 cards
     if (b.energy > bestEnergy) {
       bestEnergy = b.energy;
       best = static_cast<int>(s);
@@ -104,18 +105,18 @@ void shields(World& world, float dt) {
     const BuildingDef& def = db.buildings[static_cast<size_t>(b.type)];
     if (def.kind != BuildingKind::Shield) continue;
     const bool lit = (b.flags & (kSlotLit | kSlotShaded)) == kSlotLit;
-    const float rate = dt * (lit ? db.rules.lightChargeMult : 1.0f);
+    const float rate = dt * (lit ? lightChargeMult(world) : 1.0f);
     if ((b.flags & kSlotShieldOffline) != 0) {
       b.charge += rate;
       if (b.charge >= def.shield.rechargeSeconds) {
         b.charge = 0.0f;
-        b.energy = def.shield.energy;
+        b.energy = shieldEnergy(world, def);
         b.flags &= static_cast<uint8_t>(~kSlotShieldOffline);
         world.emit(EventType::ShieldOnline, static_cast<int32_t>(s));
       }
     } else {
       b.energy = b.energy + def.shield.regenPerSec * rate;
-      if (b.energy > def.shield.energy) b.energy = def.shield.energy;
+      if (b.energy > shieldEnergy(world, def)) b.energy = shieldEnergy(world, def);
       if (def.shield.upkeepPerSec > 0.0f) {
         const float cost = def.shield.upkeepPerSec * dt;
         world.stardust -= cost < world.stardust ? cost : world.stardust;

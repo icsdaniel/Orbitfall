@@ -14,6 +14,7 @@
 
 #include "content/content_loader.h"
 #include "sim/mathx.h"
+#include "systems/cards.h"
 #include "systems/combat.h"
 #include "systems/focus.h"
 #include "systems/sectors.h"
@@ -1222,7 +1223,7 @@ Dictionary SimServer::get_weapon() const {
   d["points_granted"] = static_cast<int64_t>(w.pointsGranted);
   d["shots_fired"] = static_cast<int64_t>(w.shotsFired);
   d["lit"] = w.lit;
-  d["light_mult"] = contentLoaded_ ? content_.rules.lightChargeMult : 1.0f;
+  d["light_mult"] = get_light_charge_mult();  // M5.7: with cards
   const float mount = contentLoaded_ ? content_.rules.weapons.mount : 0.0f;
   d["mount_angle"] = orbitfall::wrapTau(mount + get_planet_rotation());
   PackedInt32Array nodes;
@@ -1359,9 +1360,14 @@ void SimServer::scout_enemy_planet(int64_t index) {  // M4.3
   queue(orbitfall::cmd::scoutEnemyPlanet(0, static_cast<int32_t>(index)));
 }
 
+float SimServer::get_light_charge_mult() const {  // M5.3 / M5.7
+  if (!contentLoaded_) return 1.0f;
+  return sim_ ? orbitfall::lightChargeMult(sim_->world()) : content_.rules.lightChargeMult;
+}
+
 Dictionary SimServer::get_scout_rules() const {  // M4.3
   Dictionary d;
-  d["cost"] = contentLoaded_ ? content_.rules.scoutCost : 0.0f;
+  d["cost"] = contentLoaded_ && sim_ ? orbitfall::scoutCost(sim_->world()) : 0.0f;  // M5.7: with cards
   d["waves"] = static_cast<int64_t>(contentLoaded_ ? content_.rules.scoutWaves : 0);
   return d;
 }
