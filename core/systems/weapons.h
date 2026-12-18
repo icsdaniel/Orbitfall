@@ -63,7 +63,36 @@ struct WeaponState {
   bool launchNow = false;    // FireWeapon (LAUNCH) asked for the salvo this tick
   uint32_t marksPlaced = 0;  // over the run
   uint32_t missilesLaunched = 0;
+  // M5.9 orbit weapons (the Orbital Gun): the satellite's altitude above the
+  // surface (player-set), the barrel's offset from the satellite's outward
+  // normal (rad, within the arc), and the shots waiting for the barrel to
+  // slew onto their target (spent charges). orbitEnemy is the tracked enemy
+  // (kInvalidIndex = a point; kept current through removals); orbitX/Y follow it.
+  float altitude = 0.0f;
+  float aim = 0.0f;
+  uint8_t orbitCount = 0;
+  float orbitX[kMaxWeaponShots] = {};
+  float orbitY[kMaxWeaponShots] = {};
+  uint32_t orbitEnemy[kMaxWeaponShots] = {};
 };
+
+// M5.9 orbit weapons: the satellite and its altitude-dependent stats now.
+struct OrbitalState {
+  float altitude = 0.0f;  // clamped to [def.minAltitude, stats.altitude]
+  float x = 0.0f, y = 0.0f;  // world position of the satellite
+  float normal = 0.0f;       // world angle of its outward normal (= mount angle)
+  float halfArc = 0.0f;      // rad either side of the normal
+  float sweep = 0.0f;        // barrel slew speed, rad / s
+  float reach = 0.0f;        // beam length from the satellite
+  float damage = 0.0f;       // per hit
+};
+// The curves of `def` at `altitude` (clamped) applied to `stats` (position left 0).
+OrbitalState orbitalStatsAt(const WeaponDef& def, const WeaponStats& stats, float altitude);
+// The run's orbit weapon now (zeros without one).
+OrbitalState orbitalState(const World& world);
+// The point (x, y) lies inside the sun beam, off the planet's own shadow and
+// under no shadow caster nearer the sun (enemies, enemy planets).
+bool pointLit(const World& world, float x, float y);
 
 // M5.2 projectile weapons (stats.speed > 0, the Slingshot): FireWeapon
 // launches `shots` projectiles from the mount into World::projectiles
@@ -111,6 +140,24 @@ bool fireWeapon(World& world, float bearing, float power = 1.0f);
 // (NotAllowed otherwise); Unaffordable (value = cost) without the points.
 // Emits WeaponNodeUnlocked {a: branch, b: node, x: weapon, value: points left}.
 bool unlockWeaponNode(World& world, int32_t branch, int32_t node);
+
+// M5.9 orbit weapons. SetWeaponAltitude: any phase before the run ends;
+// NoWeapon; NotAllowed for a weapon without an orbit block; the altitude is
+// clamped to [minAltitude, stats.altitude]. Takes effect at once.
+bool setWeaponAltitude(World& world, float altitude);
+// FireWeaponAt: the nearest living enemy whose disc is within `tolerance` of
+// (x, y) is the target (tracked as it moves), else the point. During a wave
+// (WrongPhase); NoWeapon; NotAllowed without an orbit block; OutOfArc (value =
+// angle off the normal, rad) outside the firing arc; OutOfRange (value =
+// distance) beyond the reach from the satellite; ActiveNotReady with no charge
+// (or kMaxWeaponShots waiting). A charge is spent now; the barrel slews toward
+// each waiting target in order at the sweep speed (the target clamped into the
+// arc) and fires when on it: an instant beam from the satellite along the
+// barrel out to the reach, first enemy disc hit for the altitude's damage
+// (splash and soft counters as the generic path). FireWeapon on an orbit
+// weapon fires along the barrel as it points now. Emits WeaponFired as M5.1.
+// Recharge is light-charged by the SATELLITE's light (pointLit), not the rim.
+bool fireWeaponAt(World& world, float x, float y, float tolerance);
 
 // M5.8 marking weapons (WeaponDef::marks, Target Missiles). No auto-targeting
 // (Q2): every mark comes from a MarkTarget command.

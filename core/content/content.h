@@ -629,7 +629,15 @@ enum class WeaponAim : uint8_t { Mount, Free };
 // real projectiles into the projectile pool instead of the instant M5.1 shot).
 // M5.8: salvo (missiles per mark, whole number >= 1) and delay (seconds from
 // a batch's first mark to its automatic launch) are read by marking weapons.
-enum class WeaponStat : uint8_t { Damage, Cooldown, Charges, Range, Splash, Pierce, Shots, Speed, Salvo, Delay, Count };
+// M5.9 orbit weapons: altitude (the highest altitude the player may set,
+// world units above the surface), arc (full firing arc in degrees around the
+// satellite's outward normal) and sweep (a multiplier on the altitude's
+// sweep curve; 1 by default).
+enum class WeaponStat : uint8_t {
+  Damage, Cooldown, Charges, Range, Splash, Pierce, Shots, Speed, Salvo, Delay,
+  Altitude, Arc, Sweep,  // M5.9
+  Count
+};
 inline constexpr int kWeaponStatCount = static_cast<int>(WeaponStat::Count);
 const char* weapon_stat_name(WeaponStat stat);  // JSON name ("cooldown")
 
@@ -683,7 +691,23 @@ struct WeaponDef {
   float missileSpeed = 260.0f;  // world units / s
   float missileTurn = 4.0f;     // rad / s the missile may turn
   float salvoSpread = 0.0f;     // rad between neighbouring launch points of one mark's salvo
+  // M5.9 orbit weapons (the Orbital Gun), the "orbit" block: a satellite at
+  // the planet-local mount angle (it turns with the planet) at a player-set
+  // altitude in [minAltitude, stats.altitude]. Curves over the altitude
+  // (x ascending, linear between points, clamped past the ends): sweep = the
+  // barrel's slew speed (rad/s, x stats.sweep), reach = x stats.range, damage
+  // = x stats.damage. It fires only on FireWeaponAt (a tap inside its arc) or
+  // FireWeapon (along the barrel).
+  bool orbit = false;
+  float minAltitude = 0.0f;
+  float startAltitude = 0.0f;
+  std::vector<CurvePoint> sweepCurve;   // rad / s
+  std::vector<CurvePoint> reachCurve;   // multiplier on range
+  std::vector<CurvePoint> damageCurve;  // multiplier on damage
 };
+
+// M5.9: piecewise-linear curve value at x (clamped past the ends; 1 when empty).
+float curveValue(const std::vector<CurvePoint>& curve, float x);
 
 // rules.json "weapons" (optional).
 struct WeaponRulesDef {

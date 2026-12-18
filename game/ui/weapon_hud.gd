@@ -12,6 +12,11 @@ extends PanelContainer
 ## M5.2 pull-powered weapons (the Slingshot): hold X to draw (power rises to
 ## full in `charge_seconds`), release to fire; FIRE fires a full pull; touch
 ## and mouse pull from the planet's core (InputRouter).
+## M5.9 orbit weapons (the Orbital Gun): an ALT slider (touch / mouse drag,
+## wheel over it; Page Up / Down and H / G in OrbitalController) sets the
+## satellite's altitude, with the sweep, reach and damage it gives; FIRE / X
+## fires at the Tab focus or the cursor inside the arc, else along the barrel;
+## taps in the sky fire too (OrbitalController).
 
 signal fire_requested  # a mount weapon, or X with no cursor
 signal skills_requested
@@ -34,6 +39,13 @@ var skills_button: Button
 ## M5.6: gold "+N" badge on SKILLS while a skill point is unspent.
 var skills_badge: Label
 var _info: Dictionary = {}
+## M5.9: the orbit weapon's altitude slider row and its stats line.
+var altitude_row: HBoxContainer
+var altitude_slider: HSlider
+var _altitude_value: Label
+var _orbit_stats: Label
+var _dragging: bool = false
+var _syncing: bool = false  # refresh() moves the slider: no command
 
 
 func _init() -> void:
@@ -58,6 +70,28 @@ func _init() -> void:
 	_bar.max_value = 1.0
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_bar)
+	altitude_row = HBoxContainer.new()  # M5.9
+	altitude_row.name = "AltitudeRow"
+	altitude_row.add_theme_constant_override(&"separation", 8)
+	altitude_row.visible = false
+	box.add_child(altitude_row)
+	altitude_row.add_child(UiKit.label("ALT", 18, Palette.TEXT_DIM))
+	altitude_slider = HSlider.new()
+	altitude_slider.name = "AltitudeSlider"
+	altitude_slider.custom_minimum_size = Vector2(190.0, 40.0)  # thumb-sized for touch
+	altitude_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	altitude_slider.step = 5.0
+	altitude_slider.focus_mode = Control.FOCUS_NONE  # keys stay with the game
+	altitude_slider.value_changed.connect(_on_altitude_changed)
+	altitude_slider.drag_started.connect(func() -> void: _dragging = true)
+	altitude_slider.drag_ended.connect(func(_changed: bool) -> void: _dragging = false)
+	altitude_row.add_child(altitude_slider)
+	_altitude_value = UiKit.label("", 18)
+	_altitude_value.custom_minimum_size = Vector2(44.0, 0.0)
+	altitude_row.add_child(_altitude_value)
+	_orbit_stats = UiKit.label("", 16, Palette.TEXT_DIM)
+	_orbit_stats.visible = false
+	box.add_child(_orbit_stats)
 	_hint = UiKit.label("", 16, Palette.TEXT_DIM)  # M5.2: how to pull
 	_hint.visible = false
 	box.add_child(_hint)
@@ -122,6 +156,7 @@ func refresh() -> void:
 		fire_button.text = "TAP TARGET" if armed else "FIRE  X"
 	_hint.visible = has_power()
 	_hint.text = "Drag from the core, or hold X"
+	_refresh_orbit()
 	if fire_button.disabled:
 		key_charging = false
 		key_power = 0.0
@@ -130,6 +165,35 @@ func refresh() -> void:
 	# M5.6: level-ups earn the points; the badge says one waits to be spent.
 	skills_badge.visible = points > 0
 	skills_badge.text = "+%d" % points
+
+
+## M5.9: slider range and value, the altitude's stats, the barrel's wait.
+func _refresh_orbit() -> void:
+	var orbit: bool = is_orbit()
+	altitude_row.visible = orbit
+	_orbit_stats.visible = orbit
+	if not orbit:
+		return
+	_syncing = true  # a new min / max clamps the value and would emit value_changed
+	altitude_slider.min_value = float(_info.get("altitude_min", 0.0))
+	altitude_slider.max_value = float(_info.get("altitude_max", 1.0))
+	if not _dragging:
+		altitude_slider.set_value_no_signal(float(_info.get("altitude", 0.0)))
+	_syncing = false
+	_altitude_value.text = "%d" % roundi(float(_info.get("altitude", 0.0)))
+	_orbit_stats.text = "Sweep %d°/s · Reach %d · Dmg %s" % [
+		roundi(rad_to_deg(float(_info.get("sweep", 0.0)))), roundi(float(_info.get("reach", 0.0))),
+		num(snappedf(float(_info.get("orbit_damage", 0.0)), 0.1))]
+
+
+func _on_altitude_changed(value: float) -> void:
+	if not _syncing and sim != null and sim.has_method(&"set_weapon_altitude"):
+		sim.set_weapon_altitude(value)
+
+
+## M5.9: the weapon is an orbit weapon (the Orbital Gun).
+func is_orbit() -> bool:
+	return bool(_info.get("orbit", false))
 
 
 ## M5.8: the weapon marks targets (taps mark, FIRE / X launches).
@@ -167,6 +231,8 @@ func advance_charge(delta: float) -> void:
 func _on_fire_pressed() -> void:
 	if is_marking():
 		fire_at(0.0)  # LAUNCH
+	elif is_orbit():  # M5.9: focus / cursor in the arc, else the barrel (game)
+		fire_requested.emit()
 	elif is_free_aim():
 		armed = not armed
 	else:
@@ -208,7 +274,8 @@ static func num(v: float) -> String:
 const STAT_NAMES: Dictionary[String, String] = {
 	"damage": "Damage", "cooldown": "Reload", "charges": "Charges", "range": "Range", "splash": "Splash",
 	"pierce": "Pierce", "shots": "Shots", "speed": "Speed",  # M5.2
-	"salvo": "Missiles per mark", "delay": "Salvo delay"}  # M5.8
+	"salvo": "Missiles per mark", "delay": "Salvo delay",  # M5.8
+	"altitude": "Max altitude", "arc": "Arc", "sweep": "Sweep"}  # M5.9
 
 
 ## "Damage +25%", "Charges +1", "Reload -10%" for one {stat, op, value} modifier.
@@ -253,6 +320,19 @@ static func reject_text(command: String, reason: String) -> String:
 			"NoWeapon":
 				return "No weapon picked"
 		return "Can't mark more targets"
+	if command == "FireWeaponAt":  # M5.9
+		match reason:
+			"OutOfArc":
+				return "Outside the gun's arc: turn the planet"
+			"OutOfRange":
+				return "Out of the gun's reach: raise its orbit"
+			"ActiveNotReady":
+				return "Weapon reloading"
+			"WrongPhase":
+				return "Weapons fire during a wave"
+			"NoWeapon":
+				return "No weapon picked"
+		return "Can't fire now"
 	if command == "UnlockWeaponNode":
 		match reason:
 			"Unaffordable":
