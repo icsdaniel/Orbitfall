@@ -32,6 +32,8 @@ enum class CommandType : uint8_t {
   SelectAbility,    // id = ability index; before the first wave only
   ActivateAbility,  // no payload; fires the run's planet ability
   MarkTarget,       // M5.8: value / value2 = world x / y, id = pick tolerance (world units)
+  SetWeaponAltitude,  // M5.9: value = altitude above the surface (orbit weapons)
+  FireWeaponAt,       // M5.9: value / value2 = world x / y, id = pick tolerance (world units)
   Count
 };
 
@@ -139,6 +141,18 @@ inline Command debugGrantSkillPoints(uint32_t tick, int32_t points) {  // M5.1
 }
 inline Command markTarget(uint32_t tick, float x, float y, int32_t tolerance) {  // M5.8
   Command c = make(tick, CommandType::MarkTarget);
+  c.value = x;
+  c.value2 = y;
+  c.id = tolerance;
+  return c;
+}
+inline Command setWeaponAltitude(uint32_t tick, float altitude) {  // M5.9
+  Command c = make(tick, CommandType::SetWeaponAltitude);
+  c.value = altitude;
+  return c;
+}
+inline Command fireWeaponAt(uint32_t tick, float x, float y, int32_t tolerance) {  // M5.9
+  Command c = make(tick, CommandType::FireWeaponAt);
   c.value = x;
   c.value2 = y;
   c.id = tolerance;

@@ -84,7 +84,8 @@ enum class RejectReason : int32_t {
   NoCardOffer,      // M5.6: PickCard with no offer open
   InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer (M5.4: unknown ability)
   NoAbility,        // M5.4: ActivateAbility before an ability was picked
-  OutOfRange,       // M5.8: MarkTarget beyond the weapon's reach
+  OutOfRange,       // M5.8: MarkTarget beyond the weapon's reach (M5.9: FireWeaponAt beyond the gun's reach)
+  OutOfArc,         // M5.9: FireWeaponAt outside the orbit gun's firing arc
 };
 
 // Generic payload; each emitting system documents which fields it fills.

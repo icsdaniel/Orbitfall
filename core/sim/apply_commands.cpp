@@ -103,6 +103,13 @@ void apply(World& world, const Command& c) {
       if (!runOver(world, c) && isFinite(c.value) && isFinite(c.value2))
         markTarget(world, c.value, c.value2, static_cast<float>(c.id > 0 ? c.id : 0));
       break;
+    case CommandType::SetWeaponAltitude:  // M5.9
+      if (!runOver(world, c) && isFinite(c.value)) setWeaponAltitude(world, c.value);
+      break;
+    case CommandType::FireWeaponAt:  // M5.9
+      if (!runOver(world, c) && isFinite(c.value) && isFinite(c.value2))
+        fireWeaponAt(world, c.value, c.value2, static_cast<float>(c.id > 0 ? c.id : 0));
+      break;
     case CommandType::PickCard:  // M5.6
       if (!runOver(world, c)) pickCard(world, c.id, c.slot);
       break;
