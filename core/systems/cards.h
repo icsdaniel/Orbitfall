@@ -42,12 +42,17 @@ inline float shieldWidth(const World& world, const BuildingDef& def) {
 inline float shieldEnergy(const World& world, const BuildingDef& def) {
   return def.shield.energy * world.cardMods.shieldEnergyMult;
 }
-// The planet's top spin speed and acceleration.
+// The planet's top spin speed and acceleration (M5.5: times a running Spin
+// planet ability, Spin Overdrive).
 inline float planetRotMaxSpeed(const World& world) {
-  return world.planet != nullptr ? world.planet->rotMaxSpeed * world.cardMods.rotSpeedMult : 0.0f;
+  return world.planet != nullptr
+             ? world.planet->rotMaxSpeed * world.cardMods.rotSpeedMult * world.ability.spinSpeedMult
+             : 0.0f;
 }
 inline float planetRotAccel(const World& world) {
-  return world.planet != nullptr ? world.planet->rotAccel * world.cardMods.rotSpeedMult : 0.0f;
+  return world.planet != nullptr
+             ? world.planet->rotAccel * world.cardMods.rotSpeedMult * world.ability.spinAccelMult
+             : 0.0f;
 }
 // Stardust a scout costs.
 inline float scoutCost(const World& world) {

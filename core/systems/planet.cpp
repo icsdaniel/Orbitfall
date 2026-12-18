@@ -33,7 +33,13 @@ void planetRotation(World& world, float dt) {
     const float keep = 1.0f - planet->rotDamping * dt;
     vel *= keep > 0.0f ? keep : 0.0f;
   }
-  vel = clampf(vel, -maxSpeed, maxSpeed);
+  // M5.5: above the top speed (a Spin Overdrive just ended) the spin bleeds
+  // off at the acceleration instead of stopping dead.
+  if (vel > maxSpeed || vel < -maxSpeed) {
+    const float over = (vel > 0.0f ? vel : -vel) - planetRotAccel(world) * dt;
+    const float mag = over > maxSpeed ? over : maxSpeed;
+    vel = vel > 0.0f ? mag : -mag;
+  }
   world.planetAngVel = vel;
   world.planetRotation = wrapTau(world.planetRotation + vel * dt);
 }

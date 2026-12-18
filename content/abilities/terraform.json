@@ -1,0 +1,9 @@
+{
+  "id": "terraform", "name": "Terraform",
+  "description": "Mirror ridges rise at the edges of the light: for 12 s the lit arc reaches 15 degrees further on each side.",
+  "cooldown": 55, "duration": 12,
+  "effects": [
+    {"kind": "lightArc", "amount": 0.26}
+  ],
+  "visual": {"color": "ability.terraform"}
+}

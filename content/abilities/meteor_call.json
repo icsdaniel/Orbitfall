@@ -1,0 +1,9 @@
+{
+  "id": "meteor_call", "name": "Meteor Call",
+  "description": "Pull six meteors down on a spot you pick: each one blasts every enemy around it.",
+  "cooldown": 40, "duration": 2,
+  "effects": [
+    {"kind": "meteor", "count": 6, "damage": 4, "damageType": "explosive", "radius": 40, "spread": 60, "reach": 450}
+  ],
+  "visual": {"color": "ability.meteor_call"}
+}

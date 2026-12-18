@@ -110,7 +110,10 @@ void apply(World& world, const Command& c) {
       selectAbility(world, c.id);
       break;
     case CommandType::ActivateAbility:
-      if (!runOver(world, c)) activateAbility(world);
+      if (!runOver(world, c)) {
+        const bool aimed = c.mode == 1 && isFinite(c.value) && isFinite(c.value2);  // M5.5
+        activateAbility(world, aimed, aimed ? c.value : 0.0f, aimed ? c.value2 : 0.0f);
+      }
       break;
     case CommandType::StartWave:
       if (world.content != nullptr && !startWave(world)) {

@@ -55,12 +55,13 @@ enum class EventType : uint8_t {
   CardUnlocked,  // a = card index (its prerequisites were met: evolutions enter the draw)
   // M5.4 planet abilities (systems/planet_abilities.h):
   AbilitySelected,   // a = ability index
-  AbilityActivated,  // a = ability, value = cooldown (s at 1x)
+  AbilityActivated,  // a = ability, value = cooldown (s at 1x); M5.5: x/y = target point (targeted abilities)
   AbilityEnded,      // a = ability (its effects stopped)
   AbilityReady,      // a = ability (cooldown over)
   // M5.8 marking weapons (systems/weapons.h):
   MarkPlaced,     // a = mark slot, b = enemy type marked (-1 = a point), x/y = where, value = marks waiting
   SalvoLaunched,  // a = weapon, b = missiles launched, value = marks launched
+  MeteorStruck,   // M5.5: a = ability, b = enemies hit, x/y = impact point, value = damage dealt
   Count
 };
 
@@ -85,6 +86,7 @@ enum class RejectReason : int32_t {
   InvalidChoice,    // M5.6: PickCard choice outside the offer, or a stale offer (M5.4: unknown ability)
   NoAbility,        // M5.4: ActivateAbility before an ability was picked
   OutOfRange,       // M5.8: MarkTarget beyond the weapon's reach
+  NoTarget,         // M5.5: ActivateAbility without a target point for a targeted ability
 };
 
 // Generic payload; each emitting system documents which fields it fills.

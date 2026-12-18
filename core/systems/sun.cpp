@@ -51,7 +51,7 @@ void sunlight(World& world, float dt) {
   world.beamDimming = sectorDimming(world);  // M4.2: each living enemy planet dims the sun
   world.beamStrength = world.sun->baseStrength * world.lightMult * world.beamDimming;
 
-  const float radius = world.planet->radius, width = world.beamWidth();
+  const float radius = world.planet->radius;
   const float sx = std::cos(world.sunBearing), sy = std::sin(world.sunBearing);
 
   // Shadows (M1.8): one interval per shadow caster, merged.
@@ -84,7 +84,7 @@ void sunlight(World& world, float dt) {
     const uint8_t before = b.flags;
     b.flags &= static_cast<uint8_t>(~(kSlotLit | kSlotShaded));
     const float angle = world.siteAngle(s) + world.planetRotation;
-    if (inBeam(radius, width, world.sunBearing, angle)) {
+    if (litAt(world, angle)) {  // M5.5: the beam, plus a running LightArc (Terraform)
       b.flags |= kSlotLit;
       if (isShaded(world.shade.data(), world.shadeCount, radius * std::sin(angle - world.sunBearing))) {
         b.flags |= kSlotShaded;

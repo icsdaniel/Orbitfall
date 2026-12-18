@@ -1,6 +1,6 @@
 // M5.4 content tests: the three planet abilities (Ring Laser, Time Dilation,
 // Magnetic Pulse) load as generic effect lists, and the loader rejects
-// malformed ability files.
+// malformed ability files. M5.5 adds Spin Overdrive, Meteor Call and Terraform.
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -107,4 +107,56 @@ TEST_CASE("M5.4 abilities: the loader rejects malformed ability files") {
   CHECK(rejectedWith(files, dil, "\"amount\": 0.6", "\"amount\": 1", "amount"));
   CHECK(rejectedWith(files, pulse, "\"amount\": 60", "\"amount\": -5", "amount"));
   CHECK(rejectedWith(files, pulse, "\"effects\": [", "\"effects\": [], \"x\": [", "must not be empty"));
+}
+
+TEST_CASE("M5.5 abilities: Spin Overdrive, Meteor Call and Terraform load as generic effects") {
+  ContentDB db;
+  std::vector<std::string> errors;
+  REQUIRE(load_content(ORBITFALL_CONTENT_DIR, db, errors));
+  REQUIRE(db.abilities.size() >= 6);
+  const int spin = db.ability_index("spin_overdrive");
+  const int meteor = db.ability_index("meteor_call");
+  const int terra = db.ability_index("terraform");
+  REQUIRE(spin >= 0);
+  REQUIRE(meteor >= 0);
+  REQUIRE(terra >= 0);
+  const AbilityDef& s = db.abilities[static_cast<size_t>(spin)];
+  REQUIRE(hasKind(s, AbilityEffectKind::Spin));
+  CHECK(s.effects[0].amount > 1.0f);
+  CHECK(s.effects[0].accel >= 1.0f);
+  CHECK(s.duration > 0.0f);
+  CHECK_FALSE(s.targeted);
+  const AbilityDef& m = db.abilities[static_cast<size_t>(meteor)];
+  REQUIRE(hasKind(m, AbilityEffectKind::Meteor));
+  CHECK(m.targeted);  // the only targeted one: the command carries the point
+  CHECK(m.effects[0].count >= 1);
+  CHECK(m.effects[0].count <= kMaxAbilityMeteors);
+  CHECK(m.effects[0].damage > 0.0f);
+  CHECK(m.effects[0].radius > 0.0f);
+  CHECK(m.effects[0].reach > 0.0f);
+  const AbilityDef& t = db.abilities[static_cast<size_t>(terra)];
+  REQUIRE(hasKind(t, AbilityEffectKind::LightArc));
+  CHECK(t.effects[0].amount > 0.0f);
+  CHECK(t.duration > 0.0f);
+  CHECK_FALSE(t.targeted);
+  CHECK(std::string(ability_effect_kind_name(AbilityEffectKind::LightArc)) == "lightArc");
+  for (const AbilityDef& a : db.abilities)
+    if (a.id != "meteor_call") CHECK_FALSE(a.targeted);
+}
+
+TEST_CASE("M5.5 abilities: the loader rejects malformed spin, meteor and lightArc effects") {
+  const Files files = contentFiles();
+  const std::string spin = "abilities/spin_overdrive.json";
+  const std::string meteor = "abilities/meteor_call.json";
+  const std::string terra = "abilities/terraform.json";
+  CHECK(rejectedWith(files, spin, "\"amount\": 2", "\"amount\": 0.5", "amount"));
+  CHECK(rejectedWith(files, spin, "\"accel\": 2.5", "\"accel\": 50", "accel"));
+  CHECK(rejectedWith(files, spin, "\"duration\": 8", "\"duration\": 0", "duration"));
+  CHECK(rejectedWith(files, meteor, "\"count\": 6", "\"count\": 0", "count"));
+  CHECK(rejectedWith(files, meteor, "\"count\": 6", "\"count\": 99", "count"));
+  CHECK(rejectedWith(files, meteor, "\"radius\": 40", "\"radius\": 0", "radius"));
+  CHECK(rejectedWith(files, meteor, "\"damage\": 4", "\"damage\": 0", "damage"));
+  CHECK(rejectedWith(files, meteor, "\"duration\": 2", "\"duration\": 0", "duration"));
+  CHECK(rejectedWith(files, terra, "\"amount\": 0.26", "\"amount\": 0", "amount"));
+  CHECK(rejectedWith(files, terra, "\"amount\": 0.26", "\"amount\": 3", "amount"));
 }

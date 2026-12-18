@@ -30,7 +30,7 @@ enum class CommandType : uint8_t {
   PickCard,         // M5.6: id = choice in the open offer (0-based), slot = the card index expected there (-1 = any)
   // M5.4 planet abilities (systems/planet_abilities.h)
   SelectAbility,    // id = ability index; before the first wave only
-  ActivateAbility,  // no payload; fires the run's planet ability
+  ActivateAbility,  // fires the run's planet ability; M5.5: mode 1 = with a target, value / value2 = world x / y
   MarkTarget,       // M5.8: value / value2 = world x / y, id = pick tolerance (world units)
   Count
 };
@@ -156,6 +156,13 @@ inline Command selectAbility(uint32_t tick, int32_t ability) {  // M5.4
   return c;
 }
 inline Command activateAbility(uint32_t tick) { return make(tick, CommandType::ActivateAbility); }  // M5.4
+inline Command activateAbilityAt(uint32_t tick, float x, float y) {  // M5.5: a targeted ability (Meteor)
+  Command c = make(tick, CommandType::ActivateAbility);
+  c.mode = 1;
+  c.value = x;
+  c.value2 = y;
+  return c;
+}
 }  // namespace cmd
 
 // Pending commands ordered by tick; commands with equal ticks keep push order.

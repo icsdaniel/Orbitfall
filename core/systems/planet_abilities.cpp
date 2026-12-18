@@ -4,10 +4,12 @@
 #include <cmath>
 
 #include "sim/hash.h"
+#include "sim/mathx.h"
 #include "sim/world.h"
 #include "systems/cards.h"
 #include "systems/combat.h"
 #include "systems/enemies.h"
+#include "systems/sun.h"
 
 namespace orbitfall {
 namespace {
@@ -60,8 +62,30 @@ void instantEffects(World& world, const AbilityDef& def) {
   if (moved) world.grid.rebuild(e.posX, e.posY, e.count);  // later systems this tick see the new places
 }
 
-// While running: Ring sweeps and Slow fields.
-void runningEffects(World& world, const AbilityDef& def, float prevElapsed, float dt) {
+// M5.5: meteor `k` of `fx` lands: damage to every enemy disc within its blast.
+void strikeMeteor(World& world, const AbilityEffectDef& fx, int k) {
+  const ContentDB& db = *world.content;
+  EnemyPool& e = world.enemies;
+  float px = 0.0f, py = 0.0f;
+  abilityMeteorPoint(fx, k, world.ability.targetX, world.ability.targetY, px, py);
+  int hits = 0;
+  float dealt = 0.0f;
+  for (uint32_t i = 0; i < e.count; ++i) {
+    if (e.flags[i] & kEnemyDead) continue;
+    const EnemyDef& ed = db.enemies[e.type[i]];
+    const float dx = e.posX[i] - px, dy = e.posY[i] - py, reachR = fx.radius + ed.size;
+    if (dx * dx + dy * dy > reachR * reachR) continue;
+    const float dmg = fx.damage * typeMultiplier(db, ed, fx.damageType);
+    damageEnemy(world, i, dmg, fx.damageType);
+    ++hits;
+    dealt += dmg;
+  }
+  world.emit(EventType::MeteorStruck, world.ability.def, hits, px, py, dealt);
+}
+
+// While running: Ring sweeps, Slow fields and (M5.5) meteors. `ending`: the
+// effect's last tick (every meteor still in the air lands).
+void runningEffects(World& world, const AbilityDef& def, float prevElapsed, float dt, bool ending) {
   const ContentDB& db = *world.content;
   EnemyPool& e = world.enemies;
   AbilityState& s = world.ability;
@@ -93,8 +117,25 @@ void runningEffects(World& world, const AbilityDef& def, float prevElapsed, floa
         if (edge + (inward > 0.0f ? inward : 0.0f) <= r0) continue;
         damageEnemy(world, i, fx.damage * typeMultiplier(db, ed, fx.damageType), fx.damageType);
       }
+    } else if (fx.kind == AbilityEffectKind::Meteor) {  // M5.5
+      const int from = abilityMeteorsStruck(fx, def.duration, prevElapsed);
+      const int to = ending ? fx.count : abilityMeteorsStruck(fx, def.duration, prevElapsed + dt);
+      for (int k = from; k < to; ++k) strikeMeteor(world, fx, k);
+    } else if (fx.kind == AbilityEffectKind::Spin) {  // M5.5: read by planetRotation next tick
+      s.spinSpeedMult *= fx.amount;
+      s.spinAccelMult *= fx.accel;
+    } else if (fx.kind == AbilityEffectKind::LightArc) {  // M5.5: read by sunlight next tick
+      s.litArcBonus += fx.amount;
     }
   }
+}
+
+// M5.5: the farthest target altitude of the picked ability's meteors (0 = no limit).
+float meteorReach(const AbilityDef& def) {
+  float reach = 0.0f;
+  for (const AbilityEffectDef& fx : def.effects)
+    if (fx.kind == AbilityEffectKind::Meteor && fx.reach > reach) reach = fx.reach;
+  return reach;
 }
 
 }  // namespace
@@ -120,7 +161,7 @@ bool selectAbility(World& world, int32_t ability) {
   return true;
 }
 
-bool activateAbility(World& world) {
+bool activateAbility(World& world, bool hasTarget, float x, float y) {
   if (world.content == nullptr) return false;
   const CommandType type = CommandType::ActivateAbility;
   const AbilityDef* def = pickedDef(world);
@@ -136,6 +177,23 @@ bool activateAbility(World& world) {
   if (s.cooldown > 0.0f || s.pending) {
     reject(world, type, RejectReason::ActiveNotReady, s.def, s.cooldown);
     return false;
+  }
+  if (def->targeted) {  // M5.5: the target rides on the command
+    if (!hasTarget || world.planet == nullptr) {
+      reject(world, type, RejectReason::NoTarget, s.def);
+      return false;
+    }
+    const float radius = world.planet->radius, reach = meteorReach(*def);
+    float d = std::sqrt(x * x + y * y);
+    if (!(d > 0.0f)) {
+      x = 1.0f;
+      y = 0.0f;
+      d = 1.0f;
+    }
+    float r = d < radius ? radius : d;
+    if (reach > 0.0f && r > radius + reach) r = radius + reach;
+    s.targetX = x / d * r;
+    s.targetY = y / d * r;
   }
   s.pending = true;
   s.cooldown = def->cooldown;
@@ -160,11 +218,39 @@ float abilityRingRadius(const World& world, int effect) {
   return ringRadius(world, *def, fx, world.ability.elapsed);
 }
 
+void abilityMeteorPoint(const AbilityEffectDef& fx, int k, float tx, float ty, float& outX, float& outY) {
+  constexpr float kGoldenAngle = 2.39996322972865332f;
+  const float n = static_cast<float>(fx.count > 0 ? fx.count : 1);
+  const float r = fx.spread * std::sqrt(static_cast<float>(k) / n);
+  const float a = kGoldenAngle * static_cast<float>(k);
+  outX = tx + r * std::cos(a);
+  outY = ty + r * std::sin(a);
+}
+
+int abilityMeteorsStruck(const AbilityEffectDef& fx, float duration, float elapsed) {
+  if (!(duration > 0.0f)) return fx.count;
+  const int n = static_cast<int>(std::floor(elapsed / duration * static_cast<float>(fx.count) + 1e-4f));
+  return n < 0 ? 0 : (n > fx.count ? fx.count : n);
+}
+
+bool litAt(const World& world, float worldAngle) {
+  if (world.planet == nullptr || world.sun == nullptr) return false;
+  const float radius = world.planet->radius, width = world.beamWidth();
+  if (inBeam(radius, width, world.sunBearing, worldAngle)) return true;
+  const float bonus = world.ability.litArcBonus;
+  if (!(bonus > 0.0f)) return false;
+  const float off = std::fabs(wrapPi(worldAngle - world.sunBearing));
+  return off <= 0.5f * litArc(radius, width) + bonus;
+}
+
 void planetAbilities(World& world, float dt) {
   if (world.content == nullptr) return;
   AbilityState& s = world.ability;
   s.fallingSlow = 0.0f;
   s.fallingReach = 0.0f;
+  s.spinSpeedMult = 1.0f;  // M5.5: set again below while a Spin / LightArc effect runs
+  s.spinAccelMult = 1.0f;
+  s.litArcBonus = 0.0f;
   s.rate = abilityChargeRate(world);
   if (!world.running()) return;
   s.locked = true;  // the first wave runs: the pick is fixed for the run
@@ -175,16 +261,21 @@ void planetAbilities(World& world, float dt) {
     s.active = def->duration;
     s.elapsed = 0.0f;
     instantEffects(world, *def);
-    world.emit(EventType::AbilityActivated, s.def, 0, 0.0f, 0.0f, def->cooldown);
+    world.emit(EventType::AbilityActivated, s.def, 0, def->targeted ? s.targetX : 0.0f,
+               def->targeted ? s.targetY : 0.0f, def->cooldown);
   }
   if (s.active > 0.0f) {
     const float step = dt < s.active ? dt : s.active;
     const float prev = s.elapsed;
-    runningEffects(world, *def, prev, step);
+    const bool ending = !(s.active - step > 0.0f);
+    runningEffects(world, *def, prev, step, ending);
     s.elapsed += step;
     s.active -= step;
-    if (!(s.active > 0.0f)) {
+    if (ending) {
       s.active = 0.0f;
+      s.spinSpeedMult = 1.0f;  // M5.5: the boosts end with the effect
+      s.spinAccelMult = 1.0f;
+      s.litArcBonus = 0.0f;
       world.emit(EventType::AbilityEnded, s.def);
     }
   }
@@ -207,6 +298,8 @@ void hashAbility(const World& world, Hasher& h) {
   h.add(s.active);
   h.add(s.elapsed);
   h.add(s.activations);
+  h.add(s.targetX);  // M5.5
+  h.add(s.targetY);
 }
 
 }  // namespace orbitfall

@@ -1,7 +1,8 @@
 // M5.4 planet ability framework on tiny worlds: the pick (once, before the
 // first wave, then fixed for the run), the manual-fire rule, the light-charged
 // cooldown (World::channel: the lit share of the panels), and each generic
-// effect kind: Ring, Slow (enemies and falling objects), Push, StripShields.
+// effect kind: Ring, Slow (enemies and falling objects), Push, StripShields;
+// M5.5: Spin, Meteor (targeted) and LightArc.
 #include <cmath>
 #include <utility>
 
@@ -350,4 +351,206 @@ TEST_CASE("M5.4 abilities: same seed and commands give the same hash") {
   };
   CHECK(run(true) == run(true));
   CHECK(run(true) != run(false));
+}
+
+// --- M5.5 Spin, Meteor and LightArc effects ---------------------------------
+
+namespace {
+
+// Abilities "spin" (top speed x2, acceleration x3 for 4 s), "meteor" (3
+// meteors of 5 damage, blast 30, no spread, targets up to 300 altitude, over
+// 1.5 s), "scatter" (8 meteors spread over 80) and "ridge" (lit arc +0.15 rad
+// per side for 4 s).
+void addM55(ContentDB& db) {
+  AbilityDef a;
+  a.id = "spin";
+  a.cooldown = 20.0f;
+  a.duration = 4.0f;
+  AbilityEffectDef fx;
+  fx.kind = AbilityEffectKind::Spin;
+  fx.amount = 2.0f;
+  fx.accel = 3.0f;
+  a.effects = {fx};
+  db.abilities.push_back(a);
+  a.id = "meteor";
+  a.duration = 1.5f;
+  a.targeted = true;
+  fx = AbilityEffectDef{};
+  fx.kind = AbilityEffectKind::Meteor;
+  fx.count = 3;
+  fx.damage = 5.0f;
+  fx.radius = 30.0f;
+  fx.reach = 300.0f;
+  a.effects = {fx};
+  db.abilities.push_back(a);
+  a.id = "scatter";
+  a.effects[0].count = 8;
+  a.effects[0].spread = 80.0f;
+  db.abilities.push_back(a);
+  a.id = "ridge";
+  a.duration = 4.0f;
+  a.targeted = false;
+  fx = AbilityEffectDef{};
+  fx.kind = AbilityEffectKind::LightArc;
+  fx.amount = 0.15f;
+  a.effects = {fx};
+  db.abilities.push_back(a);
+  for (size_t i = 0; i < db.abilities.size(); ++i) db.abilityIds[db.abilities[i].id] = static_cast<int>(i);
+}
+
+}  // namespace
+
+TEST_CASE("M5.5 abilities: Spin boosts the planet's top spin and acceleration while it runs") {
+  ContentDB db = tinyContent();
+  addAbilities(db);
+  addM55(db);
+  const float top = db.planets[0].rotMaxSpeed, accel = db.planets[0].rotAccel;
+  Sim sim(sandboxConfig(db));
+  World& w = sim.world();
+  pick(sim, db, "spin");
+  sim.push(cmd::rotateInput(sim.tick(), 1.0f));
+  stepN(sim, 30 * 2);
+  CHECK(w.planetAngVel == doctest::Approx(top));  // capped without the boost
+  sim.push(cmd::activateAbility(sim.tick()));
+  sim.step();  // fires at the end of this tick; the planet feels it next tick
+  CHECK(w.ability.spinSpeedMult == doctest::Approx(2.0f));
+  CHECK(w.ability.spinAccelMult == doctest::Approx(3.0f));
+  const float v0 = w.planetAngVel;
+  sim.step();
+  CHECK(w.planetAngVel - v0 == doctest::Approx(3.0f * accel * kFixedDt));
+  stepN(sim, 30);
+  CHECK(w.planetAngVel == doctest::Approx(2.0f * top));
+  stepN(sim, 30 * 3);
+  CHECK(w.ability.active == 0.0f);
+  CHECK(w.ability.spinSpeedMult == 1.0f);
+  // It bleeds back to the normal top speed at the normal acceleration.
+  sim.step();
+  CHECK(w.planetAngVel > top);
+  CHECK(w.planetAngVel < 2.0f * top);
+  stepN(sim, 30);
+  CHECK(w.planetAngVel == doctest::Approx(top));
+
+  // M5.7: stacks with the rotationSpeed card multiplier.
+  Sim card(sandboxConfig(db));
+  World& cw = card.world();
+  cw.cardMods.rotSpeedMult = 1.5f;  // as a picked rotation card would set it
+  pick(card, db, "spin");
+  card.push(cmd::rotateInput(card.tick(), -1.0f));
+  card.push(cmd::activateAbility(card.tick()));
+  stepN(card, 30 * 2);
+  CHECK(cw.planetAngVel == doctest::Approx(-3.0f * top));
+}
+
+TEST_CASE("M5.5 abilities: Meteor strikes the commanded point over the duration, area damage") {
+  ContentDB db = tinyContent();
+  const int target = addAbilities(db);
+  addM55(db);
+  Sim sim(sandboxConfig(db));
+  World& w = sim.world();
+  pick(sim, db, "meteor");
+  const float pi2 = 1.5707963f;
+  const uint32_t hit = putAt(w, target, pi2, 150.0f);         // on the target point
+  const uint32_t edge = putAt(w, target, pi2 + 0.1f, 150.0f);  // 25 away: blast 30 + size reaches it
+  const uint32_t miss = putAt(w, target, pi2 + 0.6f, 150.0f);  // far outside the blast
+  const uint32_t other = putAt(w, target, -pi2, 150.0f);
+  // Targeted: no point, no fire (and no cooldown spent).
+  sim.push(cmd::activateAbility(sim.tick()));
+  sim.step();
+  CHECK(count(w, EventType::CommandRejected, RejectReason::NoTarget) == 1);
+  CHECK(w.ability.cooldown == 0.0f);
+  CHECK(w.ability.activations == 0);
+
+  const float ty = w.planet->radius + 150.0f;
+  sim.push(cmd::activateAbilityAt(sim.tick(), 0.0f, ty));
+  sim.step();
+  CHECK(count(w, EventType::AbilityActivated) == 1);
+  CHECK(w.ability.targetX == doctest::Approx(0.0f));
+  CHECK(w.ability.targetY == doctest::Approx(ty));
+  CHECK(count(w, EventType::MeteorStruck) == 0);  // still falling
+  stepN(sim, 20);  // 0.7 s: the first of three (one per 0.5 s) has landed
+  CHECK(count(w, EventType::MeteorStruck) == 1);
+  CHECK(w.enemies.hp[hit] == doctest::Approx(kHuge - 5.0f));
+  stepN(sim, 30 * 2);
+  CHECK(w.ability.active == 0.0f);
+  CHECK(count(w, EventType::MeteorStruck) == 3);  // every meteor lands, none twice
+  CHECK(w.enemies.hp[hit] == doctest::Approx(kHuge - 15.0f));
+  CHECK(w.enemies.hp[edge] == doctest::Approx(kHuge - 15.0f));
+  CHECK(w.enemies.hp[miss] == doctest::Approx(kHuge));
+  CHECK(w.enemies.hp[other] == doctest::Approx(kHuge));
+
+  // A point beyond the reach is pulled in along its bearing, one inside the
+  // planet out to the surface.
+  Sim far(sandboxConfig(db));
+  pick(far, db, "meteor");
+  far.push(cmd::activateAbilityAt(far.tick(), 3000.0f, 0.0f));
+  far.step();
+  CHECK(far.world().ability.targetX == doctest::Approx(far.world().planet->radius + 300.0f));
+  CHECK(far.world().ability.targetY == doctest::Approx(0.0f));
+  Sim in(sandboxConfig(db));
+  pick(in, db, "meteor");
+  in.push(cmd::activateAbilityAt(in.tick(), 0.0f, -10.0f));
+  in.step();
+  CHECK(in.world().ability.targetY == doctest::Approx(-in.world().planet->radius));
+}
+
+TEST_CASE("M5.5 abilities: Meteor scatter is a fixed pattern around the target") {
+  ContentDB db = tinyContent();
+  addAbilities(db);
+  addM55(db);
+  const AbilityEffectDef& fx = db.abilities[static_cast<size_t>(db.ability_index("scatter"))].effects[0];
+  float x = 0.0f, y = 0.0f;
+  abilityMeteorPoint(fx, 0, 10.0f, 20.0f, x, y);
+  CHECK(x == doctest::Approx(10.0f));  // the first lands on the target
+  CHECK(y == doctest::Approx(20.0f));
+  for (int k = 1; k < fx.count; ++k) {
+    abilityMeteorPoint(fx, k, 10.0f, 20.0f, x, y);
+    const float d = std::sqrt((x - 10.0f) * (x - 10.0f) + (y - 20.0f) * (y - 20.0f));
+    CHECK(d > 0.0f);
+    CHECK(d <= fx.spread);
+  }
+  CHECK(abilityMeteorsStruck(fx, 1.5f, 0.0f) == 0);
+  CHECK(abilityMeteorsStruck(fx, 1.5f, 0.75f) == 4);
+  CHECK(abilityMeteorsStruck(fx, 1.5f, 1.5f) == 8);
+
+  // Same seed and commands (with a target) give the same hash; another target another.
+  const auto run = [&](float tx) {
+    Sim sim(sandboxConfig(db, 5));
+    for (int k = 0; k < 6; ++k) spawnEnemy(sim.world(), kGreen, k % 2);
+    sim.push(cmd::selectAbility(0, db.ability_index("scatter")));
+    sim.push(cmd::activateAbilityAt(30, tx, 160.0f));
+    stepN(sim, 30 * 4);
+    return hashWorld(sim.world());
+  };
+  CHECK(run(40.0f) == run(40.0f));
+  CHECK(run(40.0f) != run(-40.0f));
+}
+
+TEST_CASE("M5.5 abilities: LightArc lights the slots past the beam's edge while it runs") {
+  ContentDB db = tinyContent();
+  addAbilities(db);
+  addM55(db);
+  db.suns[0].speed = 0.0f;  // the beam stays on bearing 0; slots are 10 deg apart, lit to 44.8 deg
+  Sim sim(sandboxConfig(db));
+  World& w = sim.world();
+  sim.push(cmd::placeBuilding(0, 5, kPanel, 0.0f));   // 50 deg: just past the edge
+  sim.push(cmd::placeBuilding(0, 18, kPanel, 0.0f));  // night side
+  pick(sim, db, "ridge");
+  sim.step();
+  CHECK((w.slots[5].flags & kSlotLit) == 0);
+  CHECK(w.channel == 0.0f);
+  CHECK(w.incomePerSecond == 0.0f);
+  sim.push(cmd::activateAbility(sim.tick()));
+  stepN(sim, 2);
+  CHECK(w.ability.litArcBonus == doctest::Approx(0.15f));
+  CHECK((w.slots[5].flags & kSlotLit) != 0);
+  CHECK((w.slots[6].flags & kSlotLit) == 0);  // 60 deg: beyond the ridge too
+  CHECK((w.slots[31].flags & kSlotLit) != 0);  // -50 deg: both edges
+  CHECK((w.slots[18].flags & kSlotLit) == 0);
+  CHECK(w.channel > 0.0f);  // the panel there counts: income and a faster recharge
+  CHECK(w.incomePerSecond > 0.0f);
+  CHECK(abilityChargeRate(w) > 1.0f);
+  stepN(sim, 30 * 4);
+  CHECK(w.ability.active == 0.0f);
+  CHECK((w.slots[5].flags & kSlotLit) == 0);
+  CHECK(w.incomePerSecond == 0.0f);
 }
