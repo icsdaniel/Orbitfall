@@ -1266,8 +1266,13 @@ int pickCardChoice(const World& world) {
   for (int i = 0; i < world.cardOfferCount; ++i) {
     const CardDef& card = world.content->cards[static_cast<size_t>(world.cardOffer[i])];
     int score = card.evolution ? 2 : 0;
-    for (const CardEffect& fx : card.effects)
-      if (fx.stat == CardStat::Damage || fx.stat == CardStat::FireRate || fx.stat == CardStat::Range) score = score > 1 ? score : 1;
+    for (const CardEffect& fx : card.effects) {
+      if (fx.stat != CardStat::Damage && fx.stat != CardStat::FireRate && fx.stat != CardStat::Range) continue;
+      // M5.7: a single-family card only counts while that family stands.
+      bool stands = fx.building == kNoIndex;
+      for (uint32_t s = 0; s < world.siteCount() && !stands; ++s) stands = world.site(s).type == fx.building;
+      if (stands) score = score > 1 ? score : 1;
+    }
     if (score > bestScore) {
       best = i;
       bestScore = score;
