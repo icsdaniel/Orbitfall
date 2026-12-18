@@ -7,6 +7,7 @@
 #include "systems/endless.h"
 #include "systems/sectors.h"
 #include "systems/towers.h"
+#include "systems/planet_abilities.h"
 #include "systems/upgrades.h"
 #include "systems/waves.h"
 #include "systems/weapons.h"
@@ -100,6 +101,12 @@ void apply(World& world, const Command& c) {
       break;
     case CommandType::PickCard:  // M5.6
       if (!runOver(world, c)) pickCard(world, c.id, c.slot);
+      break;
+    case CommandType::SelectAbility:  // M5.4 (refuses itself after the first wave)
+      selectAbility(world, c.id);
+      break;
+    case CommandType::ActivateAbility:
+      if (!runOver(world, c)) activateAbility(world);
       break;
     case CommandType::StartWave:
       if (world.content != nullptr && !startWave(world)) {

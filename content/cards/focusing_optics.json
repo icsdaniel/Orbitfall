@@ -1,0 +1,8 @@
+{
+  "id": "focusing_optics",
+  "name": "Focusing Optics",
+  "text": "Sun Lenses reach 8% farther.",
+  "weight": 6,
+  "maxStacks": 3,
+  "effects": [{ "stat": "range", "mul": 1.08, "building": "sun_lens" }]
+}

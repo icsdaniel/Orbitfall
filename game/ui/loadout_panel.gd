@@ -6,6 +6,10 @@ extends ColorRect
 ## selected card of the last section) to confirm. Keyboard: 1-9 or Left / Right
 ## select in the active section, Up / Down (or Tab) change section, Enter /
 ## Space confirms. Every card shows its whole text (no hover-only info).
+## M5.4: with more than one section only the active section's cards show (two
+## rows of full cards do not fit a landscape phone); a tab per section above
+## them names the current pick ("Weapon: Slingshot") and a tap on it switches
+## to it. A second tap on the selected card goes to the next section.
 ## Built in code; Game opens it after the planet picker and after Restart.
 
 signal confirmed(choices: Dictionary)  # section key -> chosen option id
@@ -14,6 +18,7 @@ const CARD_SIZE: Vector2 = Vector2(320.0, 330.0)
 const SELECTED_BORDER: Color = Color(1.0, 0.86, 0.45)
 
 var _box: VBoxContainer
+var _tabs: HBoxContainer  # M5.4: one tab per section, shown with two or more
 var _launch: Button
 ## Sections in order: {key, title, options: Array[Dictionary], cards: Array[Button], selected}.
 var _sections: Array[Dictionary] = []
@@ -38,6 +43,12 @@ func _init() -> void:
 	var title: Label = UiKit.label("Loadout", 40)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(title)
+	_tabs = HBoxContainer.new()
+	_tabs.name = "Tabs"
+	_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	_tabs.add_theme_constant_override(&"separation", 14)
+	_tabs.visible = false
+	_box.add_child(_tabs)
 	_launch = UiKit.button("LAUNCH", Vector2(300.0, 80.0), Color(0.14, 0.46, 0.26))
 	_launch.name = "Launch"
 	_launch.add_theme_font_size_override(&"font_size", 30)
@@ -50,6 +61,7 @@ func _init() -> void:
 func clear() -> void:
 	for section: Dictionary in _sections:
 		(section["row"] as Node).queue_free()
+		(section["tab"] as Node).queue_free()
 	_sections = []
 	_active = 0
 
@@ -69,9 +81,14 @@ func add_section(key: String, title: String, options: Array[Dictionary], current
 	row.add_child(cards_row)
 	_box.add_child(row)
 	_box.move_child(row, _launch.get_index())
-	var section: Dictionary = {"key": key, "title": title, "options": options, "cards": [], "selected": 0,
-		"row": row, "head": head}
 	var index: int = _sections.size()
+	var tab: Button = UiKit.button(title, Vector2(300.0, 56.0), Color(0.12, 0.15, 0.26))
+	tab.name = "Tab_%s" % key
+	tab.add_theme_font_size_override(&"font_size", 22)
+	tab.pressed.connect(show_section.bind(index))
+	_tabs.add_child(tab)
+	var section: Dictionary = {"key": key, "title": title, "options": options, "cards": [], "selected": 0,
+		"row": row, "head": head, "tab": tab}
 	var cards: Array[Button] = []
 	for i: int in options.size():
 		var card: Button = _make_card(index, i, options[i])
@@ -98,6 +115,22 @@ func close() -> void:
 
 func section_count() -> int:
 	return _sections.size()
+
+
+## The section whose cards show and whose keys 1-9 select (M5.4).
+func active_section() -> int:
+	return _active
+
+
+func show_section(section: int) -> void:
+	if section < 0 or section >= _sections.size():
+		return
+	_active = section
+	_restyle()
+
+
+func tab(section: int) -> Button:
+	return _sections[section]["tab"]
 
 
 func card(section: int, index: int) -> Button:
@@ -195,9 +228,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_card_pressed(section: int, index: int) -> void:
-	# A second tap on the selected card of the last section launches.
-	if section == _sections.size() - 1 and index == int(_sections[section]["selected"]):
-		confirm()
+	# A second tap on the selected card goes on: to the next section, or from
+	# the last one to LAUNCH.
+	if index == int(_sections[section]["selected"]) and section == _active:
+		if section == _sections.size() - 1:
+			confirm()
+		else:
+			show_section(section + 1)
 	else:
 		select(section, index)
 
@@ -231,10 +268,20 @@ func _make_card(section: int, index: int, option: Dictionary) -> Button:
 
 
 func _restyle() -> void:
+	var tabbed: bool = _sections.size() > 1
+	_tabs.visible = tabbed
 	for s: int in _sections.size():
 		var cards: Array[Button] = _sections[s]["cards"]
 		var head: Label = _sections[s]["head"]
 		head.add_theme_color_override(&"font_color", Palette.TEXT if s == _active else Palette.TEXT_DIM)
+		head.visible = not tabbed
+		(_sections[s]["row"] as Control).visible = not tabbed or s == _active
+		var options: Array[Dictionary] = _sections[s]["options"]
+		var pick: int = int(_sections[s]["selected"])
+		var tab_button: Button = _sections[s]["tab"]
+		tab_button.text = "%s: %s" % [str(_sections[s]["title"]),
+			str(options[pick].get("name", "")) if pick >= 0 and pick < options.size() else "-"]
+		_style_card(tab_button, s == _active)
 		for i: int in cards.size():
 			_style_card(cards[i], i == int(_sections[s]["selected"]))
 

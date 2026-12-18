@@ -6,6 +6,7 @@
 #include "sim/hash.h"
 #include "sim/mathx.h"
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/combat.h"
 #include "systems/enemies.h"
 #include "systems/shadows.h"
@@ -174,7 +175,17 @@ WeaponStats weaponStats(const WeaponDef& def, const uint8_t* nodes, float minCoo
 WeaponStats weaponStats(const World& world) {
   const WeaponDef* def = pickedDef(world);
   if (def == nullptr) return WeaponStats();
-  return weaponStats(*def, world.weapon.nodes, world.content->rules.weapons.minCooldown);
+  WeaponStats s = weaponStats(*def, world.weapon.nodes, world.content->rules.weapons.minCooldown);
+  // M5.7 cards: damage and cooldown multiply, charges add (whole, at least 1).
+  const World::CardMods& m = world.cardMods;
+  s[WeaponStat::Damage] *= m.weaponDamageMult;
+  const float minCooldown = world.content->rules.weapons.minCooldown;
+  s[WeaponStat::Cooldown] *= m.weaponCooldownMult;
+  if (s[WeaponStat::Cooldown] < minCooldown) s[WeaponStat::Cooldown] = minCooldown;
+  s[WeaponStat::Charges] = std::floor(s[WeaponStat::Charges] + m.weaponChargesAdd + 0.5f);
+  if (s[WeaponStat::Charges] < 1.0f) s[WeaponStat::Charges] = 1.0f;
+  if (s[WeaponStat::Charges] > 255.0f) s[WeaponStat::Charges] = 255.0f;
+  return s;
 }
 
 float weaponMountAngle(const World& world) {
@@ -302,7 +313,7 @@ void weapons(World& world, float dt) {
   if (w.charges > maxCharges) w.charges = maxCharges;
   if (w.charges < maxCharges) {
     if (w.recharge <= 0.0f) w.recharge = stats[WeaponStat::Cooldown];  // e.g. a new charge slot
-    w.recharge -= dt * (w.lit ? world.content->rules.lightChargeMult : 1.0f);
+    w.recharge -= dt * (w.lit ? lightChargeMult(world) : 1.0f);
     if (w.recharge <= 0.0f) {
       ++w.charges;
       w.recharge = w.charges < maxCharges ? w.recharge + stats[WeaponStat::Cooldown] : 0.0f;

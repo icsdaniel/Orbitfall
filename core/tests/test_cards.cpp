@@ -388,6 +388,8 @@ TEST_CASE("M5.6 each shipped starter card changes the stat it names") {
     for (uint32_t s = 0; s < w.siteCount(); ++s) before.sites.push_back(w.site(s));
     take(w, static_cast<int>(c));
     for (const CardEffect& e : def.effects) {
+      // M5.7 stats (litDamage and the world stats) are covered by test_passive_cards.cpp.
+      if (static_cast<int>(e.stat) > static_cast<int>(CardStat::Stardust)) continue;
       switch (e.stat) {
         case CardStat::BeamWidth: CHECK(w.beamWidth() == doctest::Approx(before.beamWidth * e.value)); break;
         case CardStat::PlanetHp:

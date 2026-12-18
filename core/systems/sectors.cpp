@@ -135,7 +135,7 @@ bool scoutEnemyPlanet(World& world, int32_t index) {
   const bool over = world.phase == Phase::Won || world.phase == Phase::Lost;
   const uint32_t next = world.waveIndex + (world.phase == Phase::Wave ? 1u : 0u);
   const int through = world.content ? static_cast<int>(next) + world.content->rules.scoutWaves - 1 : -1;
-  const float cost = world.content ? world.content->rules.scoutCost : 0.0f;
+  const float cost = scoutCost(world);  // M5.7 cards
   if (world.content == nullptr || index < 0 || static_cast<uint32_t>(index) >= world.enemyPlanetCount)
     why = RejectReason::InvalidSlot;
   else if (over)

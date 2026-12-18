@@ -104,7 +104,7 @@ TEST_CASE("every shipped content file loads with zero errors") {
   // Every file ended up as exactly one definition (rules.json is the +1).
   CHECK(files.size() == db.planets.size() + db.suns.size() + db.buildings.size() +
                             db.enemies.size() + db.waveSets.size() + db.falling.size() + db.enemyPlanets.size() +
-                           db.weapons.size() + db.cards.size() + 2);
+                           db.weapons.size() + db.cards.size() + db.abilities.size() + 2);
   CHECK(db.planets.size() == 3);  // M2.8: small, medium, large
   CHECK(db.suns.size() == 1);
   CHECK(db.buildings.size() == 14);  // M4.4: + siege_cannon; M2.4: + lance; M2.10: + shield; M2.7: + drill, cooler; M2.6: + flak, railgun, cryo, radar, amplifier, sun_lens

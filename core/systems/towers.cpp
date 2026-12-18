@@ -8,6 +8,7 @@
 
 #include "sim/mathx.h"
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/combat.h"
 #include "systems/enemies.h"
 #include "systems/focus.h"
@@ -284,7 +285,7 @@ void abilities(World& world, float dt) {
     if (b.activeCooldown > 0.0f) {
       // PLAN 5.4 light-charged actives: faster while lit and unshaded.
       const bool lit = (b.flags & (kSlotLit | kSlotShaded)) == kSlotLit;
-      b.activeCooldown -= dt * (lit ? db.rules.lightChargeMult : 1.0f);
+      b.activeCooldown -= dt * (lit ? lightChargeMult(world) : 1.0f);
       if (b.activeCooldown < 0.0f) b.activeCooldown = 0.0f;
     }
   }
@@ -311,8 +312,8 @@ bool activateBuilding(World& world, int32_t slot) {
       } else {
         const BuildingStats stats = effectiveStats(def, b.tiers);
         b.activeTime = def.active.seconds;
-        b.activeCooldown = stats.activeCooldown;
-        world.emit(EventType::BuildingActivated, slot, b.type, 0.0f, 0.0f, stats.activeCooldown);
+        b.activeCooldown = stats.activeCooldown * world.cardMods.activeCooldownMult;  // M5.7 cards
+        world.emit(EventType::BuildingActivated, slot, b.type, 0.0f, 0.0f, b.activeCooldown);
         if (def.active.kind == ActiveKind::Pulse) firePulse(world, static_cast<uint32_t>(anchor));
         return true;
       }

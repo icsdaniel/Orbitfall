@@ -1,0 +1,8 @@
+{
+  "id": "sun_charged",
+  "name": "Sun Charged",
+  "text": "Lit actives, shields and weapons recharge 15% faster still.",
+  "weight": 8,
+  "maxStacks": 3,
+  "effects": [{ "stat": "lightCharge", "mul": 1.15}]
+}

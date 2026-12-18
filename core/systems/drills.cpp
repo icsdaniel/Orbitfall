@@ -2,6 +2,7 @@
 #include "systems/drills.h"
 
 #include "sim/world.h"
+#include "systems/cards.h"
 #include "systems/upgrades.h"
 
 namespace orbitfall {
@@ -36,7 +37,7 @@ float coolerCooling(const World& world, uint32_t site) {
   const BuildingDef& def = world.content->buildings[static_cast<size_t>(b.type)];
   if (def.kind != BuildingKind::Cooler) return 0.0f;
   const bool lit = (b.flags & (kSlotLit | kSlotShaded)) == kSlotLit;
-  return effectiveStats(def, b.tiers).cooling * (lit ? def.litCoolingMult : 1.0f);
+  return effectiveStats(def, b.tiers).cooling * (lit ? def.litCoolingMult : 1.0f) * world.cardMods.coolingMult;
 }
 
 void drills(World& world, float dt) {
@@ -77,7 +78,7 @@ void drills(World& world, float dt) {
         continue;
       }
       if (level > rules.threshold) {
-        b.heat += (rules.riseBase + rules.risePerExcess * (level - rules.threshold)) * dt;
+        b.heat += (rules.riseBase + rules.risePerExcess * (level - rules.threshold)) * world.cardMods.drillHeatMult * dt;
         if (b.heat >= 1.0f) {
           b.heat = 1.0f;
           b.overheat = rules.overheatSeconds;

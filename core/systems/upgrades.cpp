@@ -183,6 +183,7 @@ BuildingStats slotStats(const BuildingDef& def, const BuildingSlot& b) {
   s.fireRate *= b.fireRateMult;
   s.damage *= b.damageMult;
   s.income *= b.incomeMult;
+  if ((b.flags & (kSlotLit | kSlotShaded)) == kSlotLit) s.damage *= b.litDamageMult;  // M5.7 cards
   if (def.hasActive && b.activeTime > 0.0f) applyActive(def.active, s);  // M5.3
   return s;
 }

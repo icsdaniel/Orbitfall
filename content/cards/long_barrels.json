@@ -1,0 +1,8 @@
+{
+  "id": "long_barrels",
+  "name": "Long Barrels",
+  "text": "Towers reach 4% farther.",
+  "weight": 8,
+  "maxStacks": 5,
+  "effects": [{ "stat": "range", "mul": 1.04, "kinds": ["tower"]}]
+}
