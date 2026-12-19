@@ -96,7 +96,7 @@ class EntryIcon:
 			draw_colored_polygon(PackedVector2Array([end + tangent * 4.0,
 				end - tangent * 1.0 + tangent.orthogonal() * 3.0,
 				end - tangent * 1.0 - tangent.orthogonal() * 3.0]), Palette.THREAT)
-		if not compact:
+		if not compact and not UiKit.touch_device():  # touch pass: the arrow says enough
 			draw_string(font, Vector2(30.0, 51.0),
 				"%d°" % roundi(wrapf(rad_to_deg(bearing), 0.0, 360.0)),
 				HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, Palette.TEXT_DIM)

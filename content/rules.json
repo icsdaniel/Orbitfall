@@ -17,6 +17,7 @@
   "endless": { "hpMultPerLoop": 1.25, "countMultPerLoop": 1.15 },
   "weapons": { "skillPointEveryLevels": 2, "mountDeg": -90, "minCooldown": 0.25 },
   "cards": { "interestCap": 40 },
+  "motes": { "enabled": true, "everyMin": 5, "everyMax": 10, "lifetime": 5, "value": 3, "distMin": 25, "distMax": 90, "maxAlive": 2 },
   "xp": { "killMult": 1, "planetKill": 40, "toNext": [15, 30, 45, 60, 80, 100, 125, 150], "growth": 1.2 },
   "enrage": { "afterWaves": 18, "countMultPerWave": 1.15, "toughnessMultPerWave": 1.15 },
   "instability": {

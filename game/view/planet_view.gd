@@ -37,6 +37,8 @@ var view_zoom: float = 1.0
 var selected_slot: int = -1
 ## Layer of the selection: 0 ground, 1 elevated (M2.1).
 var selected_layer: int = 0
+## Touch pass: the site under a finger that is down and still, or -1.
+var pressed_site: int = -1
 ## Building def index previewed on the selected empty slot, or -1.
 var ghost_building: int = -1
 ## M2.2: upgraded stats of the selected building (get_slot_upgrades "stats"); its
@@ -246,6 +248,36 @@ func marker_radius(layer: int) -> float:
 	return radius + BUILDING_OFFSET + br - BUILDING_RADIUS + float(layer) * (2.0 * br + ELEVATED_GAP)
 
 
+## Touch pass: the site a finger on or near the rim means. The slot is the
+## nearest one by ANGLE, so the whole wedge around a slot is its hit area, from
+## `inner_frac` of the planet radius out to `outer_margin` (world units) past the
+## outermost usable ring. The ground ring wins up to the inner part of the
+## elevated ring's marker, the elevated ring beyond it, and only where it could be used
+## (as site_at). A second tap on the selection switches rings (Game).
+## -1 outside that band.
+func site_near(world: Vector2, inner_frac: float, outer_margin: float) -> int:
+	if slot_count <= 0:
+		return -1
+	var dist: float = world.length()
+	if dist < radius * inner_frac:
+		return -1
+	var local: float = wrapf(world.angle() - rotation_angle, 0.0, TAU)
+	var slot: int = roundi(local / TAU * float(slot_count)) % slot_count
+	var best: int = slot
+	var top: int = 0
+	for layer: int in range(1, layer_count):
+		if site_owner(slot) < 0 and site_owner(slot + layer * slot_count) < 0:
+			continue
+		top = layer
+		# Ground first: an upper ring only from its own marker radius outwards,
+		# so the gap between the rings is never a coin toss.
+		if dist >= marker_radius(layer) - 0.6 * building_radius():
+			best = slot + layer * slot_count
+	if dist > marker_radius(top) + outer_margin:
+		return -1
+	return best
+
+
 ## Centre of a site's marker (where it is drawn and tapped).
 func site_position(site: int) -> Vector2:
 	return Vector2.from_angle(site_world_angle(site)) * marker_radius(site_layer(site))
@@ -348,6 +380,7 @@ func _draw() -> void:
 	_draw_slots()
 	_draw_lens_beams()
 	_draw_focus_points()  # M2.11
+	_draw_pressed()
 	_draw_selection()
 
 
@@ -575,6 +608,26 @@ func _draw_links() -> void:
 		draw_circle(to, maxf(2.6 * px, 1.4), Color(color, 0.95 * surface_weight))
 
 
+## Touch pass: a soft wedge over the slot under the finger (Build view).
+func _draw_pressed() -> void:
+	if pressed_site < 0 or slot_count <= 0 or surface_weight <= 0.01:
+		return
+	var px: float = 1.0 / maxf(view_zoom, 0.01)
+	var owner: int = site_owner(pressed_site)
+	var site: int = owner if owner >= 0 else pressed_site
+	var angle: float = site_world_angle(site)
+	var half: float = PI / float(slot_count) * float(site_width(owner) if owner >= 0 else 1)
+	var r: float = marker_radius(site_layer(site))
+	var inner: float = radius * 0.8
+	var outer: float = r + building_radius() + 6.0 * px
+	var pts: PackedVector2Array = PackedVector2Array()
+	for k: int in 9:
+		pts.append(Vector2.from_angle(angle - half + 2.0 * half * k / 8.0) * outer)
+	for k: int in 9:
+		pts.append(Vector2.from_angle(angle + half - 2.0 * half * k / 8.0) * inner)
+	draw_colored_polygon(pts, Color(Palette.TEXT, 0.22 * surface_weight))
+
+
 func _draw_selection() -> void:
 	var br: float = building_radius()
 	if selected_slot < 0 or selected_slot >= slot_count:
@@ -622,6 +675,13 @@ func _draw_selection() -> void:
 			ShapeDraw.draw(self, Palette.shape_of(def.get("shape", 0)), centre,
 				br, angle + PI * 0.5, Color(ghost, 0.6), 0.8)
 	draw_arc(centre, br + 3.5, 0.0, TAU, 24, Palette.TEXT, maxf(1.2, 2.0 * px), true)
+	# Touch pass: a pointer outside the rings, so the pick reads at a glance
+	# even under a thumb.
+	var tip: Vector2 = dir * (marker_radius(layer_count - 1) + br + 10.0 * px)
+	var side: Vector2 = dir.orthogonal() * 12.0 * px
+	var back: Vector2 = dir * 22.0 * px
+	draw_colored_polygon(PackedVector2Array([tip, tip + back + side, tip + back - side]),
+		Color(Palette.TEXT, 0.9 * surface_weight))
 
 
 ## M2.11: aim offset of the building anchored on `site` (0 when none).

@@ -282,6 +282,10 @@ class SimServer : public Node {
   Dictionary get_siege_hint() const;
   // Shells in flight, interpolated: x, y, vx, vy per shell.
   PackedFloat32Array get_siege_shells() const;
+  // Light motes: [{id, x, y, ttl, life, value}] for every living mote, and the
+  // command that collects one by id.
+  Array get_motes() const;
+  void collect_mote(int64_t id);
   // ContinueEndless command (only accepted in Phase::Won).
   void continue_endless();
   // --- M5.6 XP and level-up cards ---

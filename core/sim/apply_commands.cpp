@@ -2,6 +2,7 @@
 #include "sim/mathx.h"
 #include "sim/pipeline.h"
 #include "sim/world.h"
+#include "systems/motes.h"
 #include "systems/buildings.h"
 #include "systems/cards.h"
 #include "systems/endless.h"
@@ -109,6 +110,12 @@ void apply(World& world, const Command& c) {
     case CommandType::FireWeaponAt:  // M5.9
       if (!runOver(world, c) && isFinite(c.value) && isFinite(c.value2))
         fireWeaponAt(world, c.value, c.value2, static_cast<float>(c.id > 0 ? c.id : 0));
+      break;
+    case CommandType::CollectMote:  // light motes
+      if (!runOver(world, c) && !collectMote(world, static_cast<uint32_t>(c.id < 0 ? 0 : c.id))) {
+        world.emit(EventType::CommandRejected, c.id, static_cast<int32_t>(RejectReason::NoTarget),
+                   static_cast<float>(static_cast<int>(c.type)));
+      }
       break;
     case CommandType::PickCard:  // M5.6
       if (!runOver(world, c)) pickCard(world, c.id, c.slot);

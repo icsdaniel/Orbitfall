@@ -8,6 +8,8 @@ extends CanvasLayer
 signal restart_requested
 signal continue_requested  # M4.4: endless after victory
 signal debug_toggle_requested
+## Touch pass: the pause button.
+signal pause_toggle_requested
 
 const PHASE_INTERMISSION: int = 0
 const PHASE_WAVE: int = 1
@@ -41,6 +43,9 @@ var scout_button: Button
 var _enemy_defs: Array[Dictionary] = []
 var _enemy_names: Dictionary[String, String] = {}
 var debug_button: Button
+## Touch pass: pause (top right) and the banner shown while paused.
+var pause_button: Button
+var pause_banner: Label
 ## M2.3: enemy codex and trait legend, one tap away.
 var codex_button: Button
 var codex: CodexPanel
@@ -104,12 +109,22 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 		forecast.set_falling_defs(sim.get_falling_defs())
 	_pin(forecast, 1.0, 0.0, Vector2(-80.0, 10.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
 
+	# Touch pass: pause in the top-right corner, the codex under it; the debug
+	# button under those, and only with a keyboard (or --debug): on a phone it
+	# was a desktop leftover in the thumb's way.
+	pause_button = UiKit.button("II", Vector2(60.0, 56.0), Color(0.22, 0.24, 0.32))
+	pause_button.name = "Pause"
+	pause_button.add_theme_font_size_override(&"font_size", 26)
+	pause_button.pressed.connect(func() -> void: pause_toggle_requested.emit())
+	_pin(pause_button, 1.0, 0.0, Vector2(-10.0, 10.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
 	debug_button = UiKit.button("DBG", Vector2(60.0, 56.0), Color(0.14, 0.16, 0.22))
+	debug_button.name = "Debug"
 	debug_button.add_theme_font_size_override(&"font_size", 16)
 	debug_button.pressed.connect(func() -> void: debug_toggle_requested.emit())
-	_pin(debug_button, 1.0, 0.0, Vector2(-10.0, 10.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
+	debug_button.visible = not UiKit.touch_device()
+	_pin(debug_button, 1.0, 0.0, Vector2(-10.0, 134.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
 
-	# M2.3: codex button under the debug button; the panel is added last (on top).
+	# M2.3: codex button under the pause button; the panel is added last (on top).
 	codex_button = UiKit.button("?", Vector2(60.0, 56.0), Color(0.20, 0.22, 0.38))
 	codex_button.name = "Codex"
 	codex_button.add_theme_font_size_override(&"font_size", 30)
@@ -121,6 +136,13 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	start_button.add_theme_font_size_override(&"font_size", 30)
 	start_button.pressed.connect(_on_start_pressed)
 	_pin(start_button, 1.0, 1.0, Vector2(-16.0, -16.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
+
+	pause_banner = UiKit.label("PAUSED", 44)
+	pause_banner.name = "PauseBanner"
+	pause_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_banner.visible = false
+	_pin(pause_banner, 0.5, 0.0, Vector2(0.0, 150.0), Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
+	_interactive.erase(pause_banner)
 
 	view_button = UiKit.button("WATCH", Vector2(160.0, 88.0), Color(0.18, 0.24, 0.40))
 	view_button.name = "ViewToggle"
@@ -193,6 +215,9 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	ability_button.custom_minimum_size.x = 150.0
 	_pin(ability_button, 1.0, 1.0, Vector2(-66.0, -116.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
 	ability_button.activate_requested.connect(ability_button.activate)
+	# Touch pass: the open build menu sits over the right-thumb buttons, so it
+	# must also take the touches there (later siblings get input first).
+	root.move_child(build_menu, -1)
 	skill_tree = SkillTreePanel.new()
 	skill_tree.sim = sim
 	_pin(skill_tree, 0.5, 0.5, Vector2.ZERO, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH)
@@ -510,6 +535,12 @@ func toggle_codex() -> void:
 	if not codex.visible:
 		build_menu.close()
 	codex.toggle()
+
+
+## Touch pass: shows the paused state (button text, banner).
+func set_paused(on: bool) -> void:
+	pause_button.text = "GO" if on else "II"
+	pause_banner.visible = on
 
 
 func toggle_debug() -> void:

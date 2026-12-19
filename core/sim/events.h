@@ -62,6 +62,7 @@ enum class EventType : uint8_t {
   MarkPlaced,     // a = mark slot, b = enemy type marked (-1 = a point), x/y = where, value = marks waiting
   SalvoLaunched,  // a = weapon, b = missiles launched, value = marks launched
   MeteorStruck,   // M5.5: a = ability, b = enemies hit, x/y = impact point, value = damage dealt
+  MoteCollected,  // light motes: a = mote id, x/y = where, value = stardust gained
   Count
 };
 

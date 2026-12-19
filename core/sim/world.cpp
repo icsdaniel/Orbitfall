@@ -129,6 +129,11 @@ void initWorld(World& world, const SimConfig& config) {
   world.cardStacks.assign(config.content ? config.content->cards.size() : 0, 0);
   world.cardUnlocked.assign(world.cardStacks.size(), 0);
   world.cardRng.seed(config.seed ^ 0xCA4D5EEDu);
+  for (Mote& m : world.motes) m = Mote();  // light motes
+  world.moteTimer = 0.0f;
+  world.moteSerial = 0;
+  world.motesCollected = 0;
+  world.moteRng.seed(config.seed ^ 0x40735EEDu);
   recomputeCardMods(world);
   world.commandsApplied = 0;
   world.commandDigest = 0;
@@ -265,6 +270,20 @@ uint64_t hashWorld(const World& world) {
   }
   // M4.4: hashed only once a shell has flown or the waves have looped, so
   // older runs keep their hashes.
+  if (world.motesCollected > 0) {  // light motes: hashed once one was collected
+    h.add(world.motesCollected);
+    h.add(world.moteSerial);
+    h.add(world.moteTimer);
+    h.array(world.moteRng.s, 4);
+    for (const Mote& m : world.motes) {
+      h.add(m.active);
+      h.add(m.x);
+      h.add(m.y);
+      h.add(m.ttl);
+      h.add(m.value);
+      h.add(m.id);
+    }
+  }
   if (world.siegeShellsFired > 0) {
     h.add(world.siegeShellsFired);
     for (const SiegeShell& shell : world.siegeShells) {

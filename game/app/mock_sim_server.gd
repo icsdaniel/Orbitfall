@@ -1687,6 +1687,35 @@ func scout_enemy_planet(index: int) -> void:
 	_sector[index]["scouted_through"] = through
 
 
+# ---------------------------------------------------------------- light motes
+
+## Mock motes: placed by debug_add_mote (tests, --demo-motes), collected by id.
+var _motes: Array[Dictionary] = []
+var _mote_serial: int = 0
+
+
+func get_motes() -> Array:
+	return _motes.duplicate(true)
+
+
+func collect_mote(id: int) -> void:
+	_record(&"collect_mote", [id])
+	for i: int in _motes.size():
+		if int(_motes[i]["id"]) == id:
+			var m: Dictionary = _motes[i]
+			_motes.remove_at(i)
+			_stardust += float(m["value"])
+			_emit(&"MoteCollected", id, 0, Vector2(float(m["x"]), float(m["y"])), float(m["value"]))
+			return
+	_emit(&"CommandRejected", id, 19)
+
+
+func debug_add_mote(pos: Vector2, value: float = 3.0, ttl: float = 5.0) -> int:
+	_mote_serial += 1
+	_motes.append({"id": _mote_serial, "x": pos.x, "y": pos.y, "ttl": ttl, "life": ttl, "value": value})
+	return _mote_serial
+
+
 # ---------------------------------------------------------------- fake sim
 
 func _record(method: StringName, args: Array) -> void:

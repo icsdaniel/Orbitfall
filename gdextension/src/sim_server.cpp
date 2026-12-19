@@ -60,7 +60,8 @@ const char* const kEventNames[] = {
     "LevelUp", "CardOffered", "CardPicked", "CardUnlocked",  // M5.6
     "AbilitySelected", "AbilityActivated", "AbilityEnded", "AbilityReady",  // M5.4
     "MarkPlaced", "SalvoLaunched",  // M5.8
-    "MeteorStruck"};  // M5.5
+    "MeteorStruck",  // M5.5
+    "MoteCollected"};  // light motes
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -74,7 +75,8 @@ const char* const kCommandNames[] = {
     "PickCard",  // M5.6
     "SelectAbility", "ActivateAbility",  // M5.4
     "MarkTarget",  // M5.8
-    "SetWeaponAltitude", "FireWeaponAt"};  // M5.9
+    "SetWeaponAltitude", "FireWeaponAt",  // M5.9
+    "CollectMote"};  // light motes
 constexpr int kCommandNameCount = static_cast<int>(sizeof(kCommandNames) / sizeof(kCommandNames[0]));
 static_assert(kCommandNameCount == static_cast<int>(orbitfall::CommandType::Count), "command name table out of date");
 const char* const kRejectNames[] = {
@@ -271,6 +273,8 @@ void SimServer::_bind_methods() {
   // M4.4 Siege Cannon and endless
   ClassDB::bind_method(D_METHOD("get_siege_hint"), &SimServer::get_siege_hint);
   ClassDB::bind_method(D_METHOD("get_siege_shells"), &SimServer::get_siege_shells);
+  ClassDB::bind_method(D_METHOD("get_motes"), &SimServer::get_motes);  // light motes
+  ClassDB::bind_method(D_METHOD("collect_mote", "id"), &SimServer::collect_mote);
   ClassDB::bind_method(D_METHOD("continue_endless"), &SimServer::continue_endless);
   ClassDB::bind_method(D_METHOD("pick_card", "choice"), &SimServer::pick_card);  // M5.6
   ClassDB::bind_method(D_METHOD("get_level_state"), &SimServer::get_level_state);
@@ -1159,6 +1163,27 @@ PackedFloat32Array SimServer::get_siege_shells() const {
 }
 
 void SimServer::continue_endless() { queue(orbitfall::cmd::continueEndless(0)); }
+
+Array SimServer::get_motes() const {  // light motes
+  Array out;
+  if (!curr_) return out;
+  const std::vector<float>& m = curr_->motes;
+  for (size_t i = 0; i + 5 < m.size(); i += 6) {
+    Dictionary d;
+    d["x"] = m[i];
+    d["y"] = m[i + 1];
+    d["ttl"] = m[i + 2];
+    d["life"] = m[i + 3];
+    d["value"] = m[i + 4];
+    d["id"] = static_cast<int64_t>(m[i + 5]);
+    out.push_back(d);
+  }
+  return out;
+}
+
+void SimServer::collect_mote(int64_t id) {
+  if (id > 0) queue(orbitfall::cmd::collectMote(0, static_cast<uint32_t>(id)));
+}
 
 // ---- M5.1 active weapons ------------------------------------------------------
 namespace {

@@ -11,7 +11,7 @@ extends Node
 ## Nothing is ever marked without one of these inputs (no auto-targeting, Q2).
 ## Reticles are drawn by WeaponView from get_weapon_marks() and `focus_pos`.
 
-const TAP_PX: float = 30.0
+const TAP_PX: float = 48.0
 const FLOATS: int = 16  # per enemy instance in get_enemy_buffer()
 
 var sim: Node
@@ -73,8 +73,9 @@ func enemy_at(screen_pos: Vector2) -> int:
 
 
 ## A tap on an enemy marks it. True when the tap was used.
+## Touch pass: in the Build view too (Game asks only outside the slot ring).
 func tap_enemy(screen_pos: Vector2) -> bool:
-	if not active() or game.bands.band == BandController.Band.SURFACE:
+	if not active():
 		return false
 	if enemy_at(screen_pos) < 0:
 		return false

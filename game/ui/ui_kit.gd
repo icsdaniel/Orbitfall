@@ -4,6 +4,25 @@ extends RefCounted
 ## placeholder widgets (touch targets >= 48 px).
 
 const MIN_TOUCH: float = 56.0
+## Touch pass: smallest font sizes for gameplay text on a phone (about 2 mm
+## and 2.3 mm tall at 720 px = 68 mm). Debug panels are exempt.
+const FONT_SECONDARY: int = 20
+const FONT_PRIMARY: int = 24
+
+## Touch pass: set by `--touch` (screenshots, tests) to force the phone look.
+static var force_touch: bool = false
+
+
+## True on a phone or tablet (native or a mobile browser): the HUD then drops
+## keyboard hints ("[1]", "X", "R") that mean nothing without a keyboard.
+static func touch_device() -> bool:
+	return force_touch or OS.has_feature("mobile") or OS.has_feature("web_android") \
+		or OS.has_feature("web_ios")
+
+
+## `hint` with a keyboard, "" on a touch device.
+static func key_hint(hint: String) -> String:
+	return "" if touch_device() else hint
 
 
 static func panel_style(bg: Color = Palette.PANEL_BG) -> StyleBoxFlat:

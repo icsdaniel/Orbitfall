@@ -47,7 +47,7 @@ func _init() -> void:
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_row.add_theme_constant_override(&"separation", 22)
 	box.add_child(_row)
-	var hint: Label = UiKit.label("Tap a card twice, or press 1 / 2 / 3 then Enter", 20, Palette.TEXT_DIM)
+	var hint: Label = UiKit.label("Tap a card twice" + UiKit.key_hint(", or press 1 / 2 / 3 then Enter"), 20, Palette.TEXT_DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)
 	var buttons: HBoxContainer = HBoxContainer.new()
@@ -201,11 +201,11 @@ func _make_card(index: int, c: Dictionary) -> Button:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(box)
 	var evolution: bool = bool(c.get("evolution", false))
-	var tag: Label = UiKit.label("EVOLUTION" if evolution else "CARD %d" % (index + 1), 18,
-		EVOLUTION_BORDER if evolution else Palette.TEXT_DIM)
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(tag)
-	var head: Label = UiKit.label("%d  %s" % [index + 1, str(c.get("name", c.get("id", "?")))], 30)
+	if evolution:  # touch pass: no "CARD n" line, the number is on the title (keyboard only)
+		var tag: Label = UiKit.label("EVOLUTION", 20, EVOLUTION_BORDER)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(tag)
+	var head: Label = UiKit.label(UiKit.key_hint("%d  " % (index + 1)) + str(c.get("name", c.get("id", "?"))), 30)
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(head)
@@ -219,7 +219,7 @@ func _make_card(index: int, c: Dictionary) -> Button:
 	for n: Variant in c.get("requires", []):
 		needs.append(str(n))
 	if evolution and not needs.is_empty():
-		var why: Label = UiKit.label("Unlocked by " + ", ".join(needs), 16, Palette.TEXT_DIM)
+		var why: Label = UiKit.label("Unlocked by " + ", ".join(needs), 20, Palette.TEXT_DIM)
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(why)

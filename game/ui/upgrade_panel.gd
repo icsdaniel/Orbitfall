@@ -27,7 +27,7 @@ var _enabled: Array[bool] = []
 
 func _init() -> void:
 	add_theme_constant_override(&"separation", 6)
-	_stats = UiKit.label("", 18, Palette.TEXT_DIM)
+	_stats = UiKit.label("", 20, Palette.TEXT_DIM)
 	_stats.name = "Stats"
 	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stats.custom_minimum_size.x = 300.0  # the button width: wraps instead of widening the menu
@@ -133,7 +133,7 @@ func _add_row() -> void:
 	var title: Label = UiKit.label("", 20)
 	title.name = "Title"
 	row.add_child(title)
-	var diff: Label = UiKit.label("", 18, Palette.GOOD)
+	var diff: Label = UiKit.label("", 20, Palette.GOOD)
 	diff.name = "Diff"
 	row.add_child(diff)
 	var button: Button = UiKit.button("", Vector2(300.0, 56.0), Color(0.16, 0.30, 0.44))
@@ -172,7 +172,7 @@ func _show_path(i: int, path: Dictionary) -> void:
 	if bool(path.get("locked", false)):
 		button.text = "%s   locked: other path chosen" % next_name
 	elif can:
-		button.text = "[%d] %s   %d" % [i + 1, next_name, cost]
+		button.text = "%s%s   %d" % [UiKit.key_hint("[%d] " % (i + 1)), next_name, cost]
 	else:
 		button.text = "%s   need %d" % [next_name, cost]
 		button.add_theme_color_override(&"font_disabled_color", Palette.THREAT)

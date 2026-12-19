@@ -33,7 +33,7 @@ func _init() -> void:
 	custom_minimum_size = Vector2(7.0 * (ENTRY_PX + 6.0), 0.0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	show_keys = not (OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"))
+	show_keys = not UiKit.touch_device()
 
 
 ## `states`: one per tower in bar order, {site, name, shape, color, cooldown

@@ -3,6 +3,7 @@
 #include "sim/world.h"
 #include "systems/cards.h"
 #include "systems/falling.h"
+#include "systems/motes.h"
 #include "systems/sectors.h"
 #include "systems/planet_abilities.h"
 #include "systems/siege.h"
@@ -57,6 +58,7 @@ Pipeline defaultPipeline() {
   p.add("carriers", carriers);  // M4.5: Carriers launch children; killed ones release the rest
   p.add("drills", drills);  // M2.7: before income, so overheated drills do not earn
   p.add("income", income);
+  p.add("motes", motes);  // light motes: spawn in the beam, fade; CollectMote pays them
   p.add("abilities", abilities);  // M2.6: active ability timers (light-charged)
   p.add("levels", levels);        // M5.6: XP level-ups, evolution unlocks, card offers between waves
   p.add("cardRegen", cardRegen);  // M5.7: planetRegen card stat
