@@ -166,3 +166,50 @@ func test_keyboard_tab_and_t_fire_at_the_focus() -> void:
 	# The view draws the satellite with its focus; tracers start at the satellite.
 	game.weapon_view._process(0.0)
 	assert_str(WeaponHud.mod_text({"stat": "arc", "op": "add", "value": 40.0})).is_equal("Arc +40")
+
+
+## Touch pass: the weapon sits under the right thumb. FIRE (round, bottom
+## right) shows only in a wave, where START WAVE was; ALT up / down step the
+## altitude in big taps; SKILLS moves under the top bar; only the buttons
+## block world taps.
+func test_weapon_controls_sit_under_the_right_thumb() -> void:
+	var game: Game = _make_game()
+	var sim: SimServer = game.sim as SimServer
+	var hud: WeaponHud = game.hud.weapon_hud
+	game.hud.refresh()
+	var screen: Vector2 = game.get_viewport().get_visible_rect().size
+	assert_bool(hud.fire_button.visible).is_false()  # between waves: START WAVE's spot
+	assert_bool(game.hud.start_button.visible).is_true()
+	sim.start_wave()
+	sim.step_ticks(1)
+	game.hud.refresh()
+	assert_bool(hud.fire_button.visible).is_true()
+	assert_bool(game.hud.start_button.visible).is_false()
+	var fire: Rect2 = hud.fire_button.get_global_rect()
+	assert_float(fire.position.x).is_greater(screen.x * 0.75)
+	assert_float(fire.end.y).is_greater(screen.y * 0.85)
+	assert_bool(fire.intersects(game.hud.ability_button.get_global_rect())).is_false()
+	assert_bool(fire.intersects(game.hud.view_button.get_global_rect())).is_false()
+	for b: Control in [hud.altitude_up, hud.altitude_down]:
+		var r: Rect2 = b.get_global_rect()
+		assert_float(r.position.x).is_greater(screen.x * 0.5)
+		assert_bool(r.intersects(game.hud.start_button.get_global_rect())).is_false()
+		assert_bool(r.intersects(game.hud.view_button.get_global_rect())).is_false()
+		assert_bool(r.intersects(game.hud.ability_button.get_global_rect())).is_false()
+	assert_float(hud.skills_button.get_global_rect().position.x).is_less(screen.x * 0.25)
+	assert_bool(game.hud.is_point_over_ui(fire.get_center())).is_true()
+	# The empty space between the weapon's buttons still reaches the world.
+	assert_bool(game.hud.is_point_over_ui(Vector2(fire.position.x - 8.0, fire.end.y - 4.0))).is_false()
+	# ALT: one tap moves an eighth of the range.
+	var w: Dictionary = sim.get_weapon()
+	var span: float = float(w["altitude_max"]) - float(w["altitude_min"])
+	var before: float = float(w["altitude"])
+	hud.altitude_down.pressed.emit()
+	sim.step_ticks(1)
+	var after: float = float(sim.get_weapon()["altitude"])
+	assert_float(after).is_less(before)
+	assert_float(before - after).is_equal_approx(snappedf(span * WeaponHud.ALT_TAP_FRAC, 5.0), 5.01)
+	game.hud.refresh()
+	hud.altitude_up.pressed.emit()
+	sim.step_ticks(1)
+	assert_float(float(sim.get_weapon()["altitude"])).is_equal_approx(before, 5.01)

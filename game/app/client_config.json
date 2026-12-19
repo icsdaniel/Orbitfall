@@ -1,7 +1,7 @@
 {
   "_comment": "Client-only tunables (camera bands, gestures, HUD). Sim numbers live in content/.",
   "bands": {
-    "surfacePlanetFrac": 0.24,
+    "surfacePlanetFrac": 0.28,
     "surfaceRingMargin": 30,
     "surfaceRefRadius": 100,
     "surfaceOffsetPx": 6,
