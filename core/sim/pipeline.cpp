@@ -6,6 +6,7 @@
 #include "systems/motes.h"
 #include "systems/sectors.h"
 #include "systems/planet_abilities.h"
+#include "systems/satellites.h"
 #include "systems/siege.h"
 #include "systems/systems.h"
 #include "systems/weapons.h"
@@ -39,6 +40,7 @@ Pipeline defaultPipeline() {
   p.add("towerFire", towerFire);
   p.add("beamFire", beamFire);  // M2.6: Sun Lens beams (continuous, no projectile)
   p.add("weapons", weapons);    // M5.1: player weapon recharge and the shots fired this tick
+  p.add("satellites", satellites);  // M6.1: orbit satellites shoot, slow and catch light
   p.add("planetAbilities", planetAbilities);  // M5.4: planet ability effects and light-charged cooldown
   p.add("siege", siege);        // M4.4: Siege Cannons fire at enemy planets; shells fly and hit
   p.add("enemyPlanets", enemyPlanetGimmicks);  // M4.5: calm timers and Garden regrow

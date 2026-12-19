@@ -61,7 +61,8 @@ const char* const kEventNames[] = {
     "AbilitySelected", "AbilityActivated", "AbilityEnded", "AbilityReady",  // M5.4
     "MarkPlaced", "SalvoLaunched",  // M5.8
     "MeteorStruck",  // M5.5
-    "MoteCollected"};  // light motes
+    "MoteCollected",  // light motes
+    "SatellitePlaced", "SatelliteSold", "SatelliteFired"};  // M6.1
 constexpr int kEventNameCount = static_cast<int>(sizeof(kEventNames) / sizeof(kEventNames[0]));
 static_assert(kEventNameCount == static_cast<int>(orbitfall::EventType::Count), "event name table out of date");
 static_assert(static_cast<int>(orbitfall::EventType::CommandRejected) == 12, "event name table out of date");
@@ -76,7 +77,8 @@ const char* const kCommandNames[] = {
     "SelectAbility", "ActivateAbility",  // M5.4
     "MarkTarget",  // M5.8
     "SetWeaponAltitude", "FireWeaponAt",  // M5.9
-    "CollectMote"};  // light motes
+    "CollectMote",  // light motes
+    "PlaceSatellite", "SellSatellite"};  // M6.1
 constexpr int kCommandNameCount = static_cast<int>(sizeof(kCommandNames) / sizeof(kCommandNames[0]));
 static_assert(kCommandNameCount == static_cast<int>(orbitfall::CommandType::Count), "command name table out of date");
 const char* const kRejectNames[] = {
@@ -275,6 +277,13 @@ void SimServer::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_siege_shells"), &SimServer::get_siege_shells);
   ClassDB::bind_method(D_METHOD("get_motes"), &SimServer::get_motes);  // light motes
   ClassDB::bind_method(D_METHOD("collect_mote", "id"), &SimServer::collect_mote);
+  // M6.1 space layer
+  ClassDB::bind_method(D_METHOD("get_satellite_defs"), &SimServer::get_satellite_defs);
+  ClassDB::bind_method(D_METHOD("get_orbit_slot_count"), &SimServer::get_orbit_slot_count);
+  ClassDB::bind_method(D_METHOD("get_orbit_radius"), &SimServer::get_orbit_radius);
+  ClassDB::bind_method(D_METHOD("get_orbit_slots"), &SimServer::get_orbit_slots);
+  ClassDB::bind_method(D_METHOD("place_satellite", "slot", "satellite"), &SimServer::place_satellite);
+  ClassDB::bind_method(D_METHOD("sell_satellite", "slot"), &SimServer::sell_satellite);
   ClassDB::bind_method(D_METHOD("continue_endless"), &SimServer::continue_endless);
   ClassDB::bind_method(D_METHOD("pick_card", "choice"), &SimServer::pick_card);  // M5.6
   ClassDB::bind_method(D_METHOD("get_level_state"), &SimServer::get_level_state);
@@ -384,6 +393,8 @@ void SimServer::rebuild_statics() {
   statics_.slotCount = static_cast<int32_t>(w.slotCount());
   statics_.layerCount = w.elevated.empty() ? 1 : 2;  // M2.1
   statics_.elevatedHeight = w.planet != nullptr ? w.planet->elevatedHeight : 0.0f;
+  statics_.orbitSlotCount = static_cast<int32_t>(w.orbitSlotCount);  // M6.1
+  statics_.orbitRadius = w.orbitRadius();
   statics_.enemyColors = enemyColors_.empty() ? nullptr : enemyColors_.data();
   statics_.fallingColors = fallingColors_.empty() ? nullptr : fallingColors_.data();  // M2.10
   const auto shot = palette_.find("projectile");
@@ -1184,6 +1195,60 @@ Array SimServer::get_motes() const {  // light motes
 void SimServer::collect_mote(int64_t id) {
   if (id > 0) queue(orbitfall::cmd::collectMote(0, static_cast<uint32_t>(id)));
 }
+
+// ---- M6.1 space layer ------------------------------------------------------------
+Array SimServer::get_satellite_defs() const {
+  Array out;
+  static const char* const kKinds[] = {"laser", "field", "sail"};
+  for (size_t i = 0; i < content_.satellites.size(); ++i) {
+    const orbitfall::SatelliteDef& s = content_.satellites[i];
+    Dictionary d;
+    d["index"] = static_cast<int64_t>(i);
+    d["id"] = to_gd(s.id);
+    d["name"] = to_gd(s.name);
+    d["description"] = to_gd(s.description);
+    d["kind"] = String(kKinds[static_cast<size_t>(s.kind)]);
+    d["cost"] = s.cost;
+    d["range"] = s.range;
+    d["damage"] = s.damage;
+    d["fire_rate"] = s.fireRate;
+    d["slow"] = s.slow;
+    d["income"] = s.income;
+    d["dark_mult"] = s.darkMult;
+    d["shape"] = static_cast<int64_t>(s.visual.shape);
+    d["color"] = to_gd(s.visual.color);
+    out.push_back(d);
+  }
+  return out;
+}
+
+int64_t SimServer::get_orbit_slot_count() const { return statics_.orbitSlotCount; }
+float SimServer::get_orbit_radius() const { return statics_.orbitRadius; }
+
+Array SimServer::get_orbit_slots() const {
+  Array out;
+  if (!curr_) return out;
+  for (size_t k = 0; k < curr_->orbit.size(); ++k) {
+    const orbitfall::OrbitSlot& o = curr_->orbit[k];
+    Dictionary d;
+    d["slot"] = static_cast<int64_t>(k);
+    d["local_angle"] = statics_.orbitSlotCount > 0
+                           ? Math_TAU * (static_cast<double>(k) + 0.5) / static_cast<double>(statics_.orbitSlotCount)
+                           : 0.0;
+    d["satellite"] = static_cast<int64_t>(o.type);
+    d["lit"] = o.lit;
+    d["flash"] = o.flash;
+    d["shot_x"] = o.shotX;
+    d["shot_y"] = o.shotY;
+    out.push_back(d);
+  }
+  return out;
+}
+
+void SimServer::place_satellite(int64_t slot, int64_t satellite) {
+  queue(orbitfall::cmd::placeSatellite(0, static_cast<int32_t>(slot), static_cast<int32_t>(satellite)));
+}
+void SimServer::sell_satellite(int64_t slot) { queue(orbitfall::cmd::sellSatellite(0, static_cast<int32_t>(slot))); }
 
 // ---- M5.1 active weapons ------------------------------------------------------
 namespace {

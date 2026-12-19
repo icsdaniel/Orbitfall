@@ -63,6 +63,9 @@ enum class EventType : uint8_t {
   SalvoLaunched,  // a = weapon, b = missiles launched, value = marks launched
   MeteorStruck,   // M5.5: a = ability, b = enemies hit, x/y = impact point, value = damage dealt
   MoteCollected,  // light motes: a = mote id, x/y = where, value = stardust gained
+  SatellitePlaced,  // M6.1: a = orbit slot, b = satellite index, value = cost paid
+  SatelliteSold,    // M6.1: a = orbit slot, b = satellite index, value = refund
+  SatelliteFired,   // M6.1: a = orbit slot, b = enemy type hit, x/y = hit point, value = damage
   Count
 };
 

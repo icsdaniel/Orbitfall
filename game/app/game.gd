@@ -6,6 +6,7 @@ extends Node2D
 ## and the HUD, and turns UI intents into SimServer commands.
 ## User args (after `--`): --mock, --seed=N, --band=surface|orbit|map, --demo (scripted
 ## mid-wave state on the mock), --demo-placement (M2.1 layout), --demo-drills (M2.7), --select=SITE, --debug, --end=won|lost (mock),
+## --demo-satellites[=select] (M6.1: one of each satellite; =select opens an empty orbit slot),
 ## --screenshot PATH. Playtest bot (see autoplay.gd): --play=sensible|towers|none keeps
 ## playing live; with --ff-wave=N [--ff-seconds=S], --ff-shadow, --ff-beam=bright|dim (M2.6) or --ff-end the run is
 ## first fast-forwarded to that moment (wave N running for S seconds, or its
@@ -49,6 +50,11 @@ var siege_assist: SiegeAssist  # M4.4
 var sky_threats: SkyThreats  # M2.10
 ## Light motes (Daniele 2026-12-19): sparks in the sun beam a tap collects.
 var mote_view: MoteView
+var orbit_view: OrbitView  # M6.1 space layer
+## M6.1: the orbit slot whose menu is open (-1 = none); exclusive with selected_slot.
+var selected_orbit: int = -1
+var _last_satellite: int = -1
+var _demo_satellites: String = ""  # M6.1 --demo-satellites[=select] (screenshots)
 var input_router: InputRouter
 var bands: BandController
 var hud: Hud
@@ -218,6 +224,8 @@ func _process(delta: float) -> void:
 	siege_assist.view_zoom = zoom  # M4.4
 	sky_threats.view_zoom = zoom  # M2.10
 	mote_view.view_zoom = zoom
+	orbit_view.view_zoom = zoom  # M6.1
+	orbit_view.surface_weight = bands.surface_weight
 	sky_threats.surface_weight = bands.surface_weight
 	input_router.planet_centre = world_to_screen(Vector2.ZERO)
 	input_router.planet_radius_px = float(sim.get_planet_radius()) * zoom
@@ -242,6 +250,8 @@ func _process(delta: float) -> void:
 			hud.ability_button.activate_at(Vector2(0.0, -float(sim.get_planet_radius()) - 140.0))
 		else:
 			hud.ability_button.activate()
+	if _demo_satellites != "" and _frame == SCREENSHOT_FRAME - 20:  # M6.1
+		_place_demo_satellites()
 	if _skills_arg and _frame == 3 and not hud.skill_tree.visible:
 		hud.skill_tree.open()
 	if _screenshot_path != "" and _frame == SCREENSHOT_FRAME:
@@ -417,6 +427,7 @@ func _on_planet_chosen(chosen: String) -> void:
 func clear_selection() -> void:
 	selected_slot = -1
 	selected_layer = 0
+	_clear_orbit_selection()
 	planet_view.selected_slot = -1
 	planet_view.selected_layer = 0
 	planet_view.ghost_building = -1
@@ -479,6 +490,10 @@ func _build_scene() -> void:
 	siege_assist.name = "SiegeAssist"
 	siege_assist.sim = sim
 	add_child(siege_assist)
+	orbit_view = OrbitView.new()  # M6.1: orbit ring, satellite slots and satellites
+	orbit_view.name = "OrbitView"
+	orbit_view.sim = sim
+	add_child(orbit_view)
 	mote_view = MoteView.new()  # light motes: sparks in the beam, tap to collect
 	mote_view.name = "MoteView"
 	mote_view.sim = sim
@@ -585,6 +600,8 @@ func _start_run(new_seed: int) -> void:
 	hud.debug_overlay.reset_stats()
 	hud.hide_end()
 	clear_selection()
+	if orbit_view != null:
+		orbit_view.reset()  # M6.1
 	_refresh_forecast()
 
 
@@ -770,6 +787,91 @@ func _select_slot(slot: int, layer: int = 0) -> void:
 	_refresh_aim()  # M2.11
 
 
+# ------------------------------------------------------------ M6.1 space layer
+
+## Orbit slot under a screen position (thumb-sized), or -1.
+func _orbit_slot_at(screen_pos: Vector2) -> int:
+	orbit_view.sync()
+	return orbit_view.slot_at(camera.screen_to_world(screen_pos), camera.get_zoom_value())
+
+
+func _clear_orbit_selection() -> void:
+	selected_orbit = -1
+	if orbit_view != null:
+		orbit_view.selected_slot = -1
+		orbit_view.ghost_satellite = -1
+
+
+## Satellite defs shaped for the build menu (layer 2 = the orbit list).
+func _satellite_menu_defs() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for d: Dictionary in orbit_view.defs:
+		var entry: Dictionary = d.duplicate()
+		entry["layer"] = BuildMenu.ORBIT_LAYER
+		out.append(entry)
+	return out
+
+
+## Opens the menu of orbit slot `k`: the satellite list when empty, else the
+## satellite's info and Sell.
+func _select_orbit(k: int) -> void:
+	orbit_view.sync()
+	if k < 0 or k >= orbit_view.slot_count or _phase >= PHASE_WON:
+		clear_selection()
+		return
+	clear_selection()
+	var sat: int = orbit_view.slot_satellite(k)
+	if sat >= 0:
+		var def: Dictionary = orbit_view.satellite_def(sat)
+		var dark: float = float(def.get("dark_mult", 0.5))
+		var dark_text: String = "idle" if dark <= 0.0 else "%d%% strength" % roundi(dark * 100.0)
+		var notes: Array[String] = [str(def.get("description", ""))]
+		hud.build_menu.open_building(k, def, orbit_view.slot_lit(k), false,
+			{"layer": BuildMenu.ORBIT_LAYER, "notes": notes, "dark_text": dark_text})
+	else:
+		hud.build_menu.open_empty(k, _satellite_menu_defs(), float(sim.get_stardust()), _last_satellite,
+			BuildMenu.ORBIT_LAYER)
+	selected_orbit = k
+	orbit_view.selected_slot = k
+	orbit_view.ghost_satellite = hud.build_menu.previewed if sat < 0 else -1
+
+
+## --demo-satellites: one of each satellite on the first orbit slots (the mock
+## gets the stardust; the real sim places what the bank affords), then with
+## "=select" the list of the next empty slot.
+func _place_demo_satellites() -> void:
+	if sim.has_method(&"debug_set_stardust"):
+		sim.debug_set_stardust(2000.0)
+	orbit_view.sync()
+	var n: int = mini(orbit_view.defs.size(), orbit_view.slot_count)
+	for k: int in n:
+		sim.place_satellite(k, k)
+	if sim.has_method(&"step_ticks"):
+		sim.step_ticks(1)
+	if _demo_satellites == "select" and n < orbit_view.slot_count:
+		bands.snap_to(BandController.Band.SURFACE)
+		_select_orbit(n)
+
+
+## Drag a satellite tile onto an orbit slot: the ghost follows the finger onto
+## the slot under it; on release over a free slot the satellite goes there.
+func _on_satellite_dragged(satellite: int, screen_pos: Vector2, phase: int) -> void:
+	var k: int = -1
+	if bands.band == BandController.Band.SURFACE and not hud.is_point_over_ui(screen_pos):
+		k = _orbit_slot_at(screen_pos)
+	if phase < 2:
+		orbit_view.selected_slot = k if k >= 0 else selected_orbit
+		orbit_view.ghost_satellite = satellite
+		return
+	orbit_view.selected_slot = selected_orbit
+	if k < 0 or orbit_view.slot_satellite(k) >= 0:
+		return
+	_last_satellite = satellite
+	sim.place_satellite(k, satellite)
+	clear_selection()
+	hud.build_menu.open_free(_satellite_menu_defs(), float(sim.get_stardust()), satellite, BuildMenu.ORBIT_LAYER)
+
+
 ## M2.1 details for the menu of the building anchored on `owner`, tapped at
 ## `slot`: can something be built above this slot, is it a foundation in use,
 ## and which bonuses it has.
@@ -867,6 +969,10 @@ func _tap(screen_pos: Vector2) -> bool:
 		# Building happens in the Build view (BRIEF §4.1): the slot ring has the
 		# first say; outside it, enemies are fair game for the weapon (touch pass).
 		_tap_switched_view = false
+		var orbit_slot: int = _orbit_slot_at(screen_pos)  # M6.1: satellite slots sit above the ring
+		if orbit_slot >= 0:
+			_select_orbit(orbit_slot)
+			return false
 		var site: int = _site_for_tap(screen_pos)
 		if site < 0 and (marks.tap_enemy(screen_pos) or orbital.tap(screen_pos)):
 			return true
@@ -984,6 +1090,10 @@ func _on_double_tapped(screen_pos: Vector2) -> void:
 		_last_tap_acted = _tap(screen_pos)
 		return
 	if bands.band == BandController.Band.SURFACE and not _tap_switched_view:
+		var orbit_slot: int = _orbit_slot_at(screen_pos)  # M6.1
+		if orbit_slot >= 0:
+			_select_orbit(orbit_slot)
+			return
 		var site: int = _site_for_tap(screen_pos)
 		if site >= 0:
 			_pick_site(site)
@@ -1010,11 +1120,19 @@ func _on_band_changed(band: int) -> void:
 
 
 func _on_preview_changed(building: int) -> void:
+	if hud.build_menu.layer == BuildMenu.ORBIT_LAYER:  # M6.1: a satellite preview
+		orbit_view.ghost_satellite = building
+		return
 	planet_view.ghost_building = building
 	_refresh_aim()  # M2.11
 
 
 func _on_build_requested(building: int) -> void:
+	if selected_orbit >= 0:  # M6.1
+		_last_satellite = building
+		sim.place_satellite(selected_orbit, building)
+		clear_selection()
+		return
 	if selected_slot < 0:
 		return
 	_last_building = building
@@ -1032,6 +1150,9 @@ func _on_build_requested(building: int) -> void:
 ## does not fit); on release over a free slot the building goes there and
 ## the grid reopens with no slot picked, ready for the next drag.
 func _on_tile_dragged(building: int, screen_pos: Vector2, phase: int) -> void:
+	if hud.build_menu.layer == BuildMenu.ORBIT_LAYER:  # M6.1: satellites drop onto orbit slots
+		_on_satellite_dragged(building, screen_pos, phase)
+		return
 	var site: int = -1
 	if bands.band == BandController.Band.SURFACE and not hud.is_point_over_ui(screen_pos):
 		site = _site_for_tap(screen_pos)
@@ -1082,6 +1203,10 @@ func _on_layer_step_requested(direction: int) -> void:
 
 
 func _on_sell_requested() -> void:
+	if selected_orbit >= 0:  # M6.1
+		sim.sell_satellite(selected_orbit)
+		clear_selection()
+		return
 	if selected_slot < 0:
 		return
 	sim.sell_building(planet_view.site_of(selected_slot, selected_layer))
@@ -1229,6 +1354,9 @@ func _on_aim_step_requested(direction: int) -> void:
 ## same ring when it can be used there, else on the ground. A wide building
 ## counts as one stop.
 func step_selection(direction: int) -> void:
+	if selected_orbit >= 0 and orbit_view.slot_count > 0 and direction != 0:  # M6.1: < > walk the orbit
+		_select_orbit(posmod(selected_orbit + signi(direction), orbit_view.slot_count))
+		return
 	if selected_slot < 0 or planet_view.slot_count <= 0 or direction == 0:
 		return
 	var n: int = planet_view.slot_count
@@ -1278,6 +1406,7 @@ func _notification(what: int) -> void:
 func _on_menu_closed() -> void:
 	selected_slot = -1
 	selected_layer = 0
+	_clear_orbit_selection()
 	planet_view.selected_slot = -1
 	planet_view.selected_layer = 0
 	planet_view.ghost_building = -1
@@ -1293,6 +1422,8 @@ func _parse_args() -> void:
 			force_mock = true
 		elif arg == "--demo":
 			_demo = true
+		elif arg.begins_with("--demo-satellites"):  # M6.1: =select also opens an empty slot's list
+			_demo_satellites = arg.get_slice("=", 1) if arg.contains("=") else "on"
 		elif arg == "--demo-drills":  # M2.7
 			_demo = true
 			_demo_drills = true

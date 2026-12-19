@@ -286,6 +286,17 @@ class SimServer : public Node {
   // command that collects one by id.
   Array get_motes() const;
   void collect_mote(int64_t id);
+  // M6.1 space layer: satellite defs [{index, id, name, description, kind
+  // ("laser" | "field" | "sail"), cost, range, damage, fire_rate, slow, income,
+  // dark_mult, shape, color}], the orbit ring (slot count, radius from the
+  // centre) and its slots [{slot, local_angle, satellite (-1 = empty), lit,
+  // flash (s left of a Laser shot), shot_x, shot_y}].
+  Array get_satellite_defs() const;
+  int64_t get_orbit_slot_count() const;
+  float get_orbit_radius() const;
+  Array get_orbit_slots() const;
+  void place_satellite(int64_t slot, int64_t satellite);
+  void sell_satellite(int64_t slot);
   // ContinueEndless command (only accepted in Phase::Won).
   void continue_endless();
   // --- M5.6 XP and level-up cards ---

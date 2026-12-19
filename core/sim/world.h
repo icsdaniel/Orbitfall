@@ -188,6 +188,20 @@ struct Mote {
   bool active = false;
 };
 
+// M6.1 space layer: one slot of the orbit ring (World::orbit). Satellites are
+// few, so a fixed array indexed by orbit slot; slot k sits at planet-local
+// angle 2*pi*(k + 0.5)/N, `orbitAltitude` above the surface, and turns with
+// the planet. Satellites are never destroyed (DESIGN Q32).
+inline constexpr uint32_t kMaxOrbitSlots = 8;
+struct OrbitSlot {
+  int16_t type = -1;      // index into ContentDB::satellites, -1 = empty
+  float cooldown = 0.0f;  // Laser: seconds to the next shot (at full light)
+  // Derived each tick by the satellites system (not hashed):
+  bool lit = false;       // pointLit at its position
+  float flash = 0.0f;     // Laser: seconds left of the last shot's flash (drawing)
+  float shotX = 0.0f, shotY = 0.0f;  // Laser: where the last shot hit
+};
+
 struct SunPath;
 
 struct World {
@@ -358,6 +372,19 @@ struct World {
   float siteRadius(uint32_t i) const {
     return planet->radius + (siteElevated(i) ? planet->elevatedHeight : 0.0f);
   }
+
+  // --- M6.1 space layer (systems/satellites.h); hashed once one was placed ---
+  OrbitSlot orbit[kMaxOrbitSlots];
+  uint32_t orbitSlotCount = 0;      // the planet's orbitSlots (<= kMaxOrbitSlots)
+  uint32_t satellitesPlaced = 0;    // over the run
+  float satelliteIncomePerSecond = 0.0f;  // derived: lit Solar Sails right now
+  // Local angle and distance from the centre of orbit slot k.
+  float orbitAngle(uint32_t k) const {
+    return orbitSlotCount > 0 ? 6.28318530717958647692f * (static_cast<float>(k) + 0.5f) /
+                                    static_cast<float>(orbitSlotCount)
+                              : 0.0f;
+  }
+  float orbitRadius() const { return planet != nullptr ? planet->radius + planet->orbitAltitude : 0.0f; }
 
   // --- determinism bookkeeping ---
   Rng rng;
