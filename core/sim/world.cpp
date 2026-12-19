@@ -129,6 +129,13 @@ void initWorld(World& world, const SimConfig& config) {
   world.cardStacks.assign(config.content ? config.content->cards.size() : 0, 0);
   world.cardUnlocked.assign(world.cardStacks.size(), 0);
   world.cardRng.seed(config.seed ^ 0xCA4D5EEDu);
+  for (OrbitSlot& o : world.orbit) o = OrbitSlot();  // M6.1
+  world.orbitSlotCount = world.planet != nullptr
+                             ? static_cast<uint32_t>(world.planet->orbitSlots < 0 ? 0 : world.planet->orbitSlots)
+                             : 0u;
+  if (world.orbitSlotCount > kMaxOrbitSlots) world.orbitSlotCount = kMaxOrbitSlots;
+  world.satellitesPlaced = 0;
+  world.satelliteIncomePerSecond = 0.0f;
   for (Mote& m : world.motes) m = Mote();  // light motes
   world.moteTimer = 0.0f;
   world.moteSerial = 0;
@@ -282,6 +289,13 @@ uint64_t hashWorld(const World& world) {
       h.add(m.ttl);
       h.add(m.value);
       h.add(m.id);
+    }
+  }
+  if (world.satellitesPlaced > 0) {  // M6.1: hashed once a satellite was placed
+    h.add(world.satellitesPlaced);
+    for (uint32_t k = 0; k < world.orbitSlotCount; ++k) {
+      h.add(world.orbit[k].type);
+      h.add(world.orbit[k].cooldown);
     }
   }
   if (world.siegeShellsFired > 0) {

@@ -39,6 +39,8 @@ struct RunStatics {
   // M2.1
   int32_t layerCount = 1;
   float elevatedHeight = 0.0f;
+  int32_t orbitSlotCount = 0;  // M6.1
+  float orbitRadius = 0.0f;
   // RGBA per enemy definition (content order) from the client palette; may be null.
   const float* enemyColors = nullptr;
   float projectileColor[4] = {1.0f, 0.92f, 0.55f, 1.0f};
@@ -178,6 +180,7 @@ struct Snapshot {
   float siegePlanetX = 0.0f, siegePlanetY = 0.0f;
   std::vector<float> siegeShells;  // x, y, vx, vy per shell in flight
   std::vector<float> motes;  // light motes: x, y, ttl, life, value, id per living mote
+  std::vector<orbitfall::OrbitSlot> orbit;  // M6.1: one per orbit slot
   uint32_t waveLoop = 0;
   bool endless = false;
   orbitfall::WeaponState weapon;  // M5.1
@@ -289,6 +292,7 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
     s.siegeShells.push_back(shell.vx);
     s.siegeShells.push_back(shell.vy);
   }
+  s.orbit.assign(w.orbit, w.orbit + w.orbitSlotCount);  // M6.1
   s.motes.clear();  // light motes
   for (const Mote& m : w.motes) {
     if (!m.active) continue;

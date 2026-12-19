@@ -1,0 +1,6 @@
+{
+  "id": "laser_sat", "name": "Laser Sat", "kind": "laser", "cost": 100,
+  "description": "Shoots the nearest enemy in reach from orbit. Fires twice as fast in the sun beam.",
+  "range": 200, "damage": 2, "fireRate": 2, "damageType": "energy", "darkMult": 0.5,
+  "visual": { "shape": "triangle", "color": "satellite.laser_sat" }
+}

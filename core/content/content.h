@@ -122,6 +122,10 @@ struct PlanetDef {
   // the surface.
   bool elevatedLayer = true;
   float elevatedHeight = 10.0f;
+  // M6.1 space layer: a ring of `orbitSlots` satellite slots `orbitAltitude`
+  // above the surface (0 = no space layer). They turn with the planet.
+  int orbitSlots = 0;
+  float orbitAltitude = 0.0f;
   VisualDef visual;
 
   int lane_index(const std::string& laneId) const {
@@ -894,6 +898,29 @@ struct AbilityDef {
   VisualDef visual;
 };
 
+// M6.1 satellites (content/satellites/*.json). They sit on the home planet's
+// orbit ring and work by kind; each runs at full strength while lit
+// (pointLit at its own position) and at `darkMult` of it otherwise.
+//  Laser: instant shot at the nearest enemy within `range`, `fireRate` per second.
+//  Field: enemies within `range` are slowed by `slow` while inside.
+//  Sail:  earns `income` stardust per second x beam strength (a panel in orbit).
+enum class SatelliteKind : uint8_t { Laser, Field, Sail };
+struct SatelliteDef {
+  std::string id;
+  std::string name;
+  std::string description;
+  SatelliteKind kind = SatelliteKind::Laser;
+  float cost = 0.0f;
+  float range = 0.0f;
+  float damage = 0.0f;
+  float fireRate = 0.0f;
+  DamageType damageType = DamageType::Energy;
+  float slow = 0.0f;
+  float income = 0.0f;
+  float darkMult = 0.5f;
+  VisualDef visual;
+};
+
 struct ContentDB {
   RulesDef rules;
   DamageRulesDef damage;  // M2.3
@@ -907,6 +934,7 @@ struct ContentDB {
   std::vector<WeaponDef> weapons;  // M5.1
   std::vector<CardDef> cards;                // M5.6
   std::vector<AbilityDef> abilities;         // M5.4
+  std::vector<SatelliteDef> satellites;      // M6.1
 
   // id -> index, kNoIndex when unknown.
   int planet_index(const std::string& id) const { return lookup(planetIds, id); }
@@ -919,6 +947,7 @@ struct ContentDB {
   int weapon_index(const std::string& id) const { return lookup(weaponIds, id); }  // M5.1
   int card_index(const std::string& id) const { return lookup(cardIds, id); }  // M5.6
   int ability_index(const std::string& id) const { return lookup(abilityIds, id); }  // M5.4
+  int satellite_index(const std::string& id) const { return lookup(satelliteIds, id); }  // M6.1
 
   // Enemy indices from `enemy` down its popsInto chain, itself first
   // (drifter_green -> {green, blue, red}). Empty for an invalid index.
@@ -935,6 +964,7 @@ struct ContentDB {
   std::unordered_map<std::string, int> weaponIds;  // M5.1
   std::unordered_map<std::string, int> cardIds;         // M5.6
   std::unordered_map<std::string, int> abilityIds;      // M5.4
+  std::unordered_map<std::string, int> satelliteIds;    // M6.1
 
  private:
   static int lookup(const std::unordered_map<std::string, int>& m, const std::string& id) {

@@ -1,0 +1,6 @@
+{
+  "id": "slow_field", "name": "Slow Field", "kind": "field", "cost": 80,
+  "description": "Slows every enemy inside its field. The field is half as strong out of the light.",
+  "range": 120, "slow": 0.35, "darkMult": 0.5,
+  "visual": { "shape": "circle", "color": "satellite.slow_field" }
+}

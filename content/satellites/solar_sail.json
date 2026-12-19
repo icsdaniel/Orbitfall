@@ -1,0 +1,6 @@
+{
+  "id": "solar_sail", "name": "Solar Sail", "kind": "sail", "cost": 110,
+  "description": "A solar panel in orbit: earns stardust only while it sits in the sun beam. Turn the planet to keep it lit.",
+  "income": 5, "darkMult": 0,
+  "visual": { "shape": "diamond", "color": "satellite.solar_sail" }
+}

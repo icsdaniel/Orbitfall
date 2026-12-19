@@ -35,6 +35,8 @@ enum class CommandType : uint8_t {
   SetWeaponAltitude,  // M5.9: value = altitude above the surface (orbit weapons)
   FireWeaponAt,       // M5.9: value / value2 = world x / y, id = pick tolerance (world units)
   CollectMote,        // light motes: id = mote id (World::motes)
+  PlaceSatellite,     // M6.1: slot = orbit slot, id = satellite index
+  SellSatellite,      // M6.1: slot = orbit slot
   Count
 };
 
@@ -115,6 +117,17 @@ inline Command debugDamageEnemyPlanet(uint32_t tick, int32_t index, float amount
 inline Command collectMote(uint32_t tick, uint32_t moteId) {  // light motes
   Command c = make(tick, CommandType::CollectMote);
   c.id = static_cast<int32_t>(moteId);
+  return c;
+}
+inline Command placeSatellite(uint32_t tick, int32_t orbitSlot, int32_t satellite) {  // M6.1
+  Command c = make(tick, CommandType::PlaceSatellite);
+  c.slot = orbitSlot;
+  c.id = satellite;
+  return c;
+}
+inline Command sellSatellite(uint32_t tick, int32_t orbitSlot) {  // M6.1
+  Command c = make(tick, CommandType::SellSatellite);
+  c.slot = orbitSlot;
   return c;
 }
 inline Command scoutEnemyPlanet(uint32_t tick, int32_t index) {  // M4.3

@@ -208,6 +208,10 @@ static func shield_note(def: Dictionary, state: Dictionary = {}) -> String:
 		float(def.get("recharge_seconds", 0.0)))
 
 
+## M6.1: the `layer` of an orbit slot's menu (satellites instead of buildings).
+const ORBIT_LAYER: int = 2
+
+
 func is_open() -> bool:
 	return visible
 
@@ -224,6 +228,9 @@ func open_empty(
 	_stardust = stardust
 	_title.text = "Empty slot, raised" if for_layer > 0 else "Empty slot"
 	_elevated_note = "Elevated: %+d%% range" % roundi(range_bonus * 100.0) if for_layer > 0 else ""
+	if for_layer == ORBIT_LAYER:  # M6.1: the satellite list of an orbit slot
+		_title.text = "Orbit slot"
+		_elevated_note = "Satellites run at full strength in the sun beam"
 	_info.text = _elevated_note
 	_clear_list()
 	for def: Dictionary in defs:
@@ -248,7 +255,7 @@ func open_empty(
 	_aim_row.visible = false  # M2.11: Game shows it for aim-mounted buildings
 	_active.visible = false
 	_sell.visible = false
-	_below.visible = for_layer > 0
+	_below.visible = for_layer > 0 and for_layer != ORBIT_LAYER
 	_disarm_sell()
 	_above.visible = false
 	upgrades.visible = false
@@ -283,6 +290,9 @@ func open_building(
 	_title.text = str(def.get("name", def.get("id", "Building")))
 	var light: String = "shaded" if shaded else ("in the beam" if lit else "in the dark")
 	var where: String = "Above slot %d" if layer > 0 else "Slot %d"
+	if layer == ORBIT_LAYER:  # M6.1
+		where = "Orbit slot %d"
+		light = "in the beam (full strength)" if lit else "in the dark (%s)" % str(extra.get("dark_text", "weaker"))
 	_info.text = "%s, %s   Cost %d" % [
 		where % for_slot, light, roundi(float(def.get("cost", 0.0)))]
 	var notes: Array = extra.get("notes", [])
@@ -306,7 +316,7 @@ func open_building(
 	_sell.disabled = false
 	_sell.modulate = Color(1.0, 1.0, 1.0, 0.55) if carrying else Color.WHITE
 	_above.visible = bool(extra.get("can_build_above", false))
-	_below.visible = layer > 0
+	_below.visible = layer > 0 and layer != ORBIT_LAYER
 	_disarm_sell()
 	_set_sell_text("Sell")
 	upgrades.show_upgrades({})
@@ -525,6 +535,8 @@ func _tile(def: Dictionary, cost: float) -> Button:
 	elif footprint > 1:
 		line += "  (%d slots)" % footprint
 		badge = "x%d" % footprint
+	if str(def.get("description", "")) != "":  # M6.1: satellites explain themselves
+		line += "\n" + str(def["description"])
 	_blurbs[index] = line
 	var b: Button = UiKit.button("", Vector2(BUTTON_WIDTH, BUTTON_HEIGHT))
 	b.tooltip_text = line
@@ -611,9 +623,9 @@ func _on_tile_input(event: InputEvent, building: int) -> void:
 
 ## Touch pass: opens the build grid with no slot picked, after a drag-built
 ## building, so the next one is one drag away. Tapping a slot picks it again.
-func open_free(defs: Array[Dictionary], stardust: float, preferred: int = -1) -> void:
-	open_empty(-1, defs, stardust, preferred, 0, 0.0)
-	_title.text = "Drag onto a slot"
+func open_free(defs: Array[Dictionary], stardust: float, preferred: int = -1, for_layer: int = 0) -> void:
+	open_empty(-1, defs, stardust, preferred, for_layer, 0.0)
+	_title.text = "Drag onto an orbit slot" if for_layer == ORBIT_LAYER else "Drag onto a slot"
 	_build.visible = false
 	_aim_row.visible = false
 	refit()

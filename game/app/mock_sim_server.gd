@@ -93,6 +93,10 @@ var _accumulator: float = 0.0
 var _threaded: bool = false
 
 var _radius: float = 100.0
+var _orbit_count: int = 4  # M6.1
+var _orbit_altitude: float = 55.0
+var _orbit_types: PackedInt32Array = PackedInt32Array()
+var _satellite_defs: Array[Dictionary] = []
 var _slot_count: int = 36
 var _rot: float = 0.0
 var _rot_prev: float = 0.0
@@ -1465,6 +1469,8 @@ func _apply_planet(planet: Dictionary) -> void:
 	_surface_time_scale = float(planet.get("surfaceTimeScale", 0.75))
 	_layer_count = 2 if bool(planet.get("elevatedLayer", true)) else 1
 	_elevated_height = float(planet.get("elevatedHeight", 0.1 * _radius))
+	_orbit_count = clampi(int(planet.get("orbitSlots", 0)), 0, 8)  # M6.1
+	_orbit_altitude = float(planet.get("orbitAltitude", 0.55 * _radius))
 	_lanes = {}
 	var lanes: Array = planet.get("lanes", [])
 	for lane: Dictionary in lanes:
@@ -1710,6 +1716,72 @@ func collect_mote(id: int) -> void:
 	_emit(&"CommandRejected", id, 19)
 
 
+# ---------------------------------------------------------------- M6.1 space layer
+# Orbit slots and satellites: place / sell pay like buildings; a satellite is
+# lit when its position is inside the beam band on the sun side (no casters).
+
+func get_satellite_defs() -> Array:
+	return _satellite_defs.duplicate(true)
+
+
+func get_orbit_slot_count() -> int:
+	return _orbit_count
+
+
+func get_orbit_radius() -> float:
+	return _radius + _orbit_altitude
+
+
+func get_orbit_slots() -> Array:
+	var out: Array = []
+	for k: int in _orbit_types.size():
+		var local: float = TAU * (float(k) + 0.5) / float(maxi(_orbit_count, 1))
+		var pos: Vector2 = Vector2.from_angle(local + get_planet_rotation()) * get_orbit_radius()
+		var sun: Vector2 = Vector2.from_angle(get_sun_bearing())
+		var lit: bool = absf(sun.cross(pos)) <= 0.5 * get_beam_width() and pos.dot(sun) > 0.0
+		out.append({"slot": k, "local_angle": local, "satellite": _orbit_types[k], "lit": lit,
+			"flash": 0.0, "shot_x": 0.0, "shot_y": 0.0})
+	return out
+
+
+func place_satellite(slot: int, satellite: int) -> void:
+	_record(&"place_satellite", [slot, satellite])
+	if slot < 0 or slot >= _orbit_types.size():
+		_emit(&"CommandRejected", slot, REJECT_INVALID_SLOT)
+		return
+	if satellite < 0 or satellite >= _satellite_defs.size():
+		_emit(&"CommandRejected", slot, REJECT_INVALID_BUILDING)
+		return
+	if _phase >= PHASE_WON:
+		_emit(&"CommandRejected", slot, REJECT_WRONG_PHASE)
+		return
+	if _orbit_types[slot] >= 0:
+		_emit(&"CommandRejected", slot, REJECT_OCCUPIED)
+		return
+	var cost: float = float(_satellite_defs[satellite]["cost"])
+	if cost > _stardust:
+		_emit(&"CommandRejected", slot, REJECT_UNAFFORDABLE, Vector2.ZERO, cost)
+		return
+	_stardust -= cost
+	_orbit_types[slot] = satellite
+	_emit(&"SatellitePlaced", slot, satellite, Vector2.ZERO, cost)
+
+
+func sell_satellite(slot: int) -> void:
+	_record(&"sell_satellite", [slot])
+	if slot < 0 or slot >= _orbit_types.size():
+		_emit(&"CommandRejected", slot, REJECT_INVALID_SLOT)
+		return
+	if _orbit_types[slot] < 0:
+		_emit(&"CommandRejected", slot, REJECT_EMPTY_SLOT)
+		return
+	var satellite: int = _orbit_types[slot]
+	var refund: float = float(_satellite_defs[satellite]["cost"]) * _sell_refund
+	_orbit_types[slot] = -1
+	_stardust += refund
+	_emit(&"SatelliteSold", slot, satellite, Vector2.ZERO, refund)
+
+
 func debug_add_mote(pos: Vector2, value: float = 3.0, ttl: float = 5.0) -> int:
 	_mote_serial += 1
 	_motes.append({"id": _mote_serial, "x": pos.x, "y": pos.y, "ttl": ttl, "life": ttl, "value": value})
@@ -1743,6 +1815,9 @@ func _emit_reject(command: StringName, a: int, reason: StringName) -> void:
 
 func _reset_run() -> void:
 	_rng.seed = _seed
+	_orbit_types = PackedInt32Array()  # M6.1
+	_orbit_types.resize(_orbit_count)
+	_orbit_types.fill(-1)
 	_level = {"level": 1, "xp": 0.0, "xp_to_next": 15.0, "pending": 0, "skill_points": 0}  # M5.6
 	_card_offer = []
 	_card_stacks = {}
@@ -2414,6 +2489,19 @@ func _load_json_content(errors: PackedStringArray) -> void:
 		_sun_speed = deg_to_rad(float(sun.get("speedDegPerSec", 1.5)))
 		_beam_width = float(sun.get("beamWidth", 141.0))
 		_base_strength = float(sun.get("baseStrength", 1.0))
+	_satellite_defs = []  # M6.1
+	for d: Dictionary in _read_dir("satellites"):
+		var sv: Dictionary = d.get("visual", {})
+		_satellite_defs.append({
+			"index": _satellite_defs.size(), "id": str(d.get("id", "?")),
+			"name": str(d.get("name", str(d.get("id", "?")).capitalize())),
+			"description": str(d.get("description", "")), "kind": str(d.get("kind", "laser")),
+			"cost": float(d.get("cost", 0.0)), "range": float(d.get("range", 0.0)),
+			"damage": float(d.get("damage", 0.0)), "fire_rate": float(d.get("fireRate", 0.0)),
+			"slow": float(d.get("slow", 0.0)), "income": float(d.get("income", 0.0)),
+			"dark_mult": float(d.get("darkMult", 0.5)),
+			"shape": int(SHAPES.get(str(sv.get("shape", "circle")), 0)), "color": str(sv.get("color", "")),
+		})
 	var building_list: Array[Dictionary] = _read_dir("buildings")
 	if not building_list.is_empty():
 		_buildings = []

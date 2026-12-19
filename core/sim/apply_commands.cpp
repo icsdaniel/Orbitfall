@@ -3,6 +3,7 @@
 #include "sim/pipeline.h"
 #include "sim/world.h"
 #include "systems/motes.h"
+#include "systems/satellites.h"
 #include "systems/buildings.h"
 #include "systems/cards.h"
 #include "systems/endless.h"
@@ -59,6 +60,12 @@ void apply(World& world, const Command& c) {
     }
     case CommandType::PlaceBuilding:
       if (!runOver(world, c)) placeBuilding(world, c.slot, c.id, c.value);
+      break;
+    case CommandType::PlaceSatellite:  // M6.1
+      if (!runOver(world, c)) placeSatellite(world, c.slot, c.id);
+      break;
+    case CommandType::SellSatellite:  // M6.1
+      if (!runOver(world, c)) sellSatellite(world, c.slot);
       break;
     case CommandType::SellBuilding:
       if (!runOver(world, c)) sellBuilding(world, c.slot);

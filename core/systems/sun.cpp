@@ -118,6 +118,7 @@ void income(World& world, float dt) {
     if (def.kind == BuildingKind::Panel)
       rate += effectiveStats(def, b.tiers).income * world.beamStrength * b.incomeMult;
   }
+  rate += world.satelliteIncomePerSecond;  // M6.1: lit Solar Sails (satellites system)
   world.incomePerSecond = rate;
   world.drillIncomePerSecond = drillRate;
   const float total = rate + drillRate;

@@ -63,6 +63,9 @@ constexpr Named<BuildingKind> kBuildingKinds[] = {{"tower", BuildingKind::Tower}
 constexpr Named<BuildingLayer> kBuildingLayers[] = {{"ground", BuildingLayer::Ground},
                                                     {"elevated", BuildingLayer::Elevated},
                                                     {"any", BuildingLayer::Any}};
+constexpr Named<SatelliteKind> kSatelliteKinds[] = {{"laser", SatelliteKind::Laser},  // M6.1
+                                                    {"field", SatelliteKind::Field},
+                                                    {"sail", SatelliteKind::Sail}};
 constexpr Named<AuraStat> kAuraStats[] = {{"range", AuraStat::Range},
                                           {"fireRate", AuraStat::FireRate},
                                           {"damage", AuraStat::Damage},
@@ -704,6 +707,10 @@ struct Loader {
     if (o.has("elevatedLayer")) o.boolean("elevatedLayer", p.elevatedLayer);
     p.elevatedHeight = 0.1f * p.radius;
     if (o.has("elevatedHeight")) o.num("elevatedHeight", p.elevatedHeight, kNonNeg);
+    // M6.1 (optional): the orbit ring; its altitude defaults to 55% of the radius.
+    if (o.has("orbitSlots")) o.integer("orbitSlots", p.orbitSlots, Range{0.0, false, 8.0});
+    p.orbitAltitude = 0.55f * p.radius;
+    if (o.has("orbitAltitude")) o.num("orbitAltitude", p.orbitAltitude, kPositive);
     if (const Value* lanes = o.array("lanes")) {
       if (lanes->array.empty()) o.field_error("lanes", "must not be empty");
       for (size_t i = 0; i < lanes->array.size(); ++i) {
@@ -1172,6 +1179,32 @@ struct Loader {
     if (o.has("popsInto")) o.str("popsInto", pe.popsInto);
     pendingEnemies.push_back(std::move(pe));
     db.enemies.push_back(std::move(e));
+  }
+
+  // M6.1: content/satellites/<id>.json. { "id", "name", "description",
+  // "kind": "laser" | "field" | "sail", "cost", "range" (laser reach, field
+  // radius), "damage", "fireRate", "damageType" (laser), "slow" (field),
+  // "income" (sail), "darkMult" (strength out of the light, default 0.5),
+  // "visual": { "shape", "color" } }.
+  void read_satellite(const Obj& o, const std::string& stem) {
+    SatelliteDef s;
+    if (!read_id(o, stem, db.satelliteIds, db.satellites.size(), s.id)) return;
+    s.name = s.id;
+    if (o.has("name")) o.str("name", s.name);
+    if (o.has("description")) o.str("description", s.description);
+    const bool kindOk = o.named("kind", kSatelliteKinds, s.kind);
+    o.num("cost", s.cost, kNonNeg);
+    if (o.has("darkMult")) o.num("darkMult", s.darkMult, kUnit);
+    if (kindOk && s.kind != SatelliteKind::Sail) o.num("range", s.range, kPositive);
+    if (kindOk && s.kind == SatelliteKind::Laser) {
+      o.num("damage", s.damage, kPositive);
+      o.num("fireRate", s.fireRate, kPositive);
+      if (o.has("damageType")) o.named("damageType", kDamageTypes, s.damageType);
+    }
+    if (kindOk && s.kind == SatelliteKind::Field) o.num("slow", s.slow, Range{0.0, true, 0.9});
+    if (kindOk && s.kind == SatelliteKind::Sail) o.num("income", s.income, kPositive);
+    read_visual(o, s.visual, true);
+    db.satellites.push_back(std::move(s));
   }
 
   // M2.10: content/falling/<id>.json.
@@ -2128,6 +2161,8 @@ bool load_content_from_strings(const std::map<std::string, std::string>& files, 
       loader.read_card(o, stem);
     } else if (category == "abilities") {  // M5.4
       loader.read_ability(o, stem);
+    } else if (category == "satellites") {  // M6.1
+      loader.read_satellite(o, stem);
     } else {
       errors.push_back(kv.first + ": unknown content category '" + category + "'");
     }

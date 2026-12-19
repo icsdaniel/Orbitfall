@@ -16,5 +16,6 @@
   "sellRefund": 0.7,
   "elevatedLayer": true,
   "elevatedHeight": 12,
+  "orbitSlots": 5,
   "visual": { "shape": "circle", "color": "planet.large" }
 }
