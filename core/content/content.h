@@ -733,6 +733,17 @@ struct CardRulesDef {  // M5.7 rules.json "cards"
   float interestCap = 40.0f;  // most stardust the interest stat pays per cleared wave
 };
 
+// Light motes (rules.json "motes"): sparks of light that pop up in the sun
+// beam during waves; a tap collects one for a little stardust (systems/motes.h).
+struct MoteRulesDef {
+  bool enabled = false;
+  float everyMin = 6.0f, everyMax = 12.0f;  // seconds between spawns (seeded, own stream)
+  float lifetime = 5.0f;                     // seconds a mote stays before it fades
+  float value = 3.0f;                        // stardust per mote
+  float distMin = 60.0f, distMax = 260.0f;   // above the surface, along the beam
+  int maxAlive = 3;                          // at most this many at once
+};
+
 struct RulesDef {  // content/rules.json: global tunables
   int tickRate = 30;
   float killBounty = 1.0f;  // multiplier on EnemyDef::bounty
@@ -767,6 +778,7 @@ struct RulesDef {  // content/rules.json: global tunables
   WeaponRulesDef weapons;   // M5.1
   XpRulesDef xp;            // M5.6
   CardRulesDef cards;       // M5.7
+  MoteRulesDef motes;       // light motes (touch pass)
 };
 
 // --- M5.6 level-up cards (content/cards/*.json) -------------------------------

@@ -417,6 +417,21 @@ struct Loader {
     if (o.has("fallingWarnSeconds")) o.num("fallingWarnSeconds", r.fallingWarnSeconds, kNonNeg);  // M2.10
     if (o.has("instability")) read_instability(o.object("instability"), r.instability);  // M2.7
     if (o.has("aim")) read_aim(o.object("aim"), r.aim);        // M2.11
+    if (o.has("motes")) {  // light motes { enabled, everyMin, everyMax, lifetime, value, distMin, distMax, maxAlive }
+      const Obj m = o.object("motes");
+      if (m.valid()) {
+        if (m.has("enabled")) m.boolean("enabled", r.motes.enabled);
+        m.num("everyMin", r.motes.everyMin, Range{0.1, false, 600.0});
+        m.num("everyMax", r.motes.everyMax, Range{0.1, false, 600.0});
+        m.num("lifetime", r.motes.lifetime, Range{0.1, false, 120.0});
+        m.num("value", r.motes.value, kNonNeg);
+        m.num("distMin", r.motes.distMin, kNonNeg);
+        m.num("distMax", r.motes.distMax, kNonNeg);
+        m.integer("maxAlive", r.motes.maxAlive, Range{0.0, false, 8.0});
+        if (r.motes.everyMax < r.motes.everyMin) r.motes.everyMax = r.motes.everyMin;
+        if (r.motes.distMax < r.motes.distMin) r.motes.distMax = r.motes.distMin;
+      }
+    }
     if (o.has("focus")) read_focus(o.object("focus"), r.focus);  // M2.11
     if (o.has("beamDimFloor")) o.num("beamDimFloor", r.beamDimFloor, Range{0.0, true, 1.0});  // M4.2
     if (o.has("favorShare")) o.num("favorShare", r.favorShare, Range{0.0, true, 1.0});  // M4.3

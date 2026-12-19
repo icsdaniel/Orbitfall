@@ -22,6 +22,12 @@ signal closed
 signal slot_step_requested(direction: int)
 ## Touch pass: from an elevated site back to the ground slot under it.
 signal layer_down_requested
+## Touch pass: a building tile dragged out of the menu. `phase` 0 started, 1
+## moved, 2 dropped (released), at `screen_pos` (viewport coordinates).
+signal tile_dragged(building: int, screen_pos: Vector2, phase: int)
+
+## Touch pass: how far (px) a press on a tile moves before it is a drag.
+const DRAG_START_PX: float = 16.0
 
 ## Touch pass: Sell asks for a second tap within this many seconds.
 const SELL_CONFIRM_SECONDS: float = 2.5
@@ -59,6 +65,10 @@ var _aim_left: Button
 var _aim_right: Button
 var _aim_label: Label
 var _sell: Button
+## Touch pass drag state: the tile pressed, where, and whether it became a drag.
+var _press_tile: int = -1
+var _press_at: Vector2 = Vector2.ZERO
+var dragging: int = -1
 var _below: Button
 ## Touch pass: ticks (ms) when Sell was first tapped, 0 when not armed.
 var _sell_armed_at: int = 0
@@ -226,6 +236,7 @@ func open_empty(
 		var b: Button = _tile(def, cost)
 		b.name = "Building%d" % index
 		b.pressed.connect(_on_building_pressed.bind(index))
+		b.gui_input.connect(_on_tile_input.bind(index))
 		_list.add_child(b)
 		_buttons[index] = b
 		_costs[index] = cost
@@ -569,7 +580,50 @@ func _refresh() -> void:
 			_build.text = "Need %d" % roundi(float(_costs.get(previewed, 0.0)))
 
 
+## Touch pass: a press on a tile that moves past DRAG_START_PX drags the
+## building out of the menu; Game shows it over the slot under the finger and
+## builds it there on release. A tap keeps the old preview / build meaning.
+func _on_tile_input(event: InputEvent, building: int) -> void:
+	var button: InputEventMouseButton = event as InputEventMouseButton
+	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
+		if button.pressed:
+			_press_tile = building
+			_press_at = button.global_position
+		else:
+			if dragging >= 0:
+				var was: int = dragging
+				dragging = -1
+				tile_dragged.emit(was, button.global_position, 2)
+				_buttons[was].set_pressed_no_signal(false)
+				accept_event()
+			_press_tile = -1
+		return
+	var motion: InputEventMouseMotion = event as InputEventMouseMotion
+	if motion == null or _press_tile != building or (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
+		return
+	if dragging < 0 and motion.global_position.distance_to(_press_at) > DRAG_START_PX:
+		dragging = building
+		_set_preview(building)
+		tile_dragged.emit(building, motion.global_position, 0)
+	elif dragging >= 0:
+		tile_dragged.emit(building, motion.global_position, 1)
+
+
+## Touch pass: opens the build grid with no slot picked, after a drag-built
+## building, so the next one is one drag away. Tapping a slot picks it again.
+func open_free(defs: Array[Dictionary], stardust: float, preferred: int = -1) -> void:
+	open_empty(-1, defs, stardust, preferred, 0, 0.0)
+	_title.text = "Drag onto a slot"
+	_build.visible = false
+	_aim_row.visible = false
+	refit()
+
+
 func _on_building_pressed(building: int) -> void:
+	if dragging >= 0 or slot < 0:  # a drag ends in its own drop; no slot: preview only
+		if slot < 0:
+			_set_preview(building)
+		return
 	if building == previewed:
 		_on_build_pressed()
 	else:

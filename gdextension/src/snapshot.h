@@ -177,6 +177,7 @@ struct Snapshot {
   float siegeSiteAngle = 0.0f;  // local angle of the siege tower's site
   float siegePlanetX = 0.0f, siegePlanetY = 0.0f;
   std::vector<float> siegeShells;  // x, y, vx, vy per shell in flight
+  std::vector<float> motes;  // light motes: x, y, ttl, life, value, id per living mote
   uint32_t waveLoop = 0;
   bool endless = false;
   orbitfall::WeaponState weapon;  // M5.1
@@ -287,6 +288,16 @@ inline void fill_snapshot(const orbitfall::World& w, const RunStatics& run, Snap
     s.siegeShells.push_back(shell.y);
     s.siegeShells.push_back(shell.vx);
     s.siegeShells.push_back(shell.vy);
+  }
+  s.motes.clear();  // light motes
+  for (const Mote& m : w.motes) {
+    if (!m.active) continue;
+    s.motes.push_back(m.x);
+    s.motes.push_back(m.y);
+    s.motes.push_back(m.ttl);
+    s.motes.push_back(m.life);
+    s.motes.push_back(m.value);
+    s.motes.push_back(static_cast<float>(m.id));
   }
   s.waveLoop = w.waveLoop;
   s.endless = w.endless;

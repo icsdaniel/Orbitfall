@@ -47,6 +47,8 @@ var entity_view: EntityView
 var weak_assist: WeakPointAssist  # M2.4
 var siege_assist: SiegeAssist  # M4.4
 var sky_threats: SkyThreats  # M2.10
+## Light motes (Daniele 2026-12-19): sparks in the sun beam a tap collects.
+var mote_view: MoteView
 var input_router: InputRouter
 var bands: BandController
 var hud: Hud
@@ -215,6 +217,7 @@ func _process(delta: float) -> void:
 	weak_assist.view_zoom = zoom
 	siege_assist.view_zoom = zoom  # M4.4
 	sky_threats.view_zoom = zoom  # M2.10
+	mote_view.view_zoom = zoom
 	sky_threats.surface_weight = bands.surface_weight
 	input_router.planet_centre = world_to_screen(Vector2.ZERO)
 	input_router.planet_radius_px = float(sim.get_planet_radius()) * zoom
@@ -476,6 +479,10 @@ func _build_scene() -> void:
 	siege_assist.name = "SiegeAssist"
 	siege_assist.sim = sim
 	add_child(siege_assist)
+	mote_view = MoteView.new()  # light motes: sparks in the beam, tap to collect
+	mote_view.name = "MoteView"
+	mote_view.sim = sim
+	add_child(mote_view)
 	sky_threats = SkyThreats.new()  # M2.10: shields, warnings, flashes over the entities
 	sky_threats.name = "SkyThreats"
 	sky_threats.sim = sim
@@ -546,6 +553,7 @@ func _build_scene() -> void:
 	hud.pause_toggle_requested.connect(toggle_pause)
 	input_router.pause_requested.connect(toggle_pause)
 	input_router.press_changed.connect(_on_press_changed)
+	hud.build_menu.tile_dragged.connect(_on_tile_dragged)
 	hud.build_menu.layer_down_requested.connect(func() -> void: _on_layer_step_requested(-1))
 	actives = ActivesController.new(sim, planet_view, hud.quick_bar)  # M5.3
 	marks = MarkController.new(sim, self)  # M5.8: tap / Tab / T marking for Target Missiles
@@ -643,6 +651,8 @@ func _handle_events() -> void:
 			if weapon_text == "":  # M5.4
 				weapon_text = AbilityButton.reject_text(str(event.get("command", "")), str(event.get("reason", "")))
 			hud.toast(weapon_text if weapon_text != "" else _reject_text(int(event.get("b", 0)), str(event.get("reason", ""))))
+		elif type == "MoteCollected":  # light motes
+			mote_view.on_collected(event)
 		elif type == "WeaponFired":  # M5.1
 			weapon_view.add_tracer(event)
 		elif type == "BuildingActivated":  # M5.3: the cooldown it started
@@ -851,6 +861,8 @@ func _tap(screen_pos: Vector2) -> bool:
 	if hud.weapon_hud.armed:  # M5.1: a free-aim weapon fires at the tapped bearing
 		hud.weapon_hud.fire_at(camera.screen_to_world(screen_pos).angle())
 		return true
+	if _tap_mote(screen_pos):  # light motes: a spark under the finger wins (any view)
+		return true
 	if bands.band == BandController.Band.SURFACE:
 		# Building happens in the Build view (BRIEF §4.1): the slot ring has the
 		# first say; outside it, enemies are fair game for the weapon (touch pass).
@@ -910,10 +922,24 @@ func _pick_site(site: int) -> void:
 	_select_site(site)
 
 
+## Light motes: collects the mote under `screen_pos`. True when it did.
+func _tap_mote(screen_pos: Vector2) -> bool:
+	if not sim.has_method(&"collect_mote"):
+		return false
+	mote_view.sync()
+	var id: int = mote_view.mote_at(camera.screen_to_world(screen_pos), camera.get_zoom_value())
+	if id < 0:
+		return false
+	sim.collect_mote(id)
+	return true
+
+
 ## Touch pass: the acting part of a Watch / Map tap (mark or fire at an enemy,
 ## fire a tower's active, pick an enemy planet), never a view move. True when
 ## it acted.
 func _tap_action_only(screen_pos: Vector2) -> bool:
+	if _tap_mote(screen_pos):
+		return true
 	if marks.tap_enemy(screen_pos) or orbital.tap(screen_pos):
 		return true
 	if bands.band == BandController.Band.SURFACE:
@@ -999,6 +1025,37 @@ func _on_build_requested(building: int) -> void:
 	else:
 		sim.place_building(selected_slot, building, aim)
 	clear_selection()
+
+
+## Touch pass: drag to build. While a tile from the build menu is dragged the
+## ghost follows the finger onto the slot under it (any slot, red where it
+## does not fit); on release over a free slot the building goes there and
+## the grid reopens with no slot picked, ready for the next drag.
+func _on_tile_dragged(building: int, screen_pos: Vector2, phase: int) -> void:
+	var site: int = -1
+	if bands.band == BandController.Band.SURFACE and not hud.is_point_over_ui(screen_pos):
+		site = _site_for_tap(screen_pos)
+	if phase < 2:
+		planet_view.selected_slot = planet_view.site_slot(site) if site >= 0 else -1
+		planet_view.selected_layer = planet_view.site_layer(site) if site >= 0 else 0
+		planet_view.ghost_building = building if site >= 0 else -1
+		planet_view.queue_redraw()
+		return
+	# Dropped: put the menu's own selection back, then build if it fits.
+	planet_view.selected_slot = selected_slot
+	planet_view.selected_layer = selected_layer
+	planet_view.ghost_building = building if selected_slot >= 0 else -1
+	if site < 0 or not planet_view.ghost_fits(planet_view.site_slot(site), planet_view.site_layer(site), building):
+		return
+	_last_building = building
+	var aim: float = _build_aim if bool(planet_view.building_def(building).get("aim_mount", false)) else 0.0
+	var layer: int = planet_view.site_layer(site)
+	if layer > 0:
+		sim.place_building(planet_view.site_slot(site), building, aim, layer)
+	else:
+		sim.place_building(planet_view.site_slot(site), building, aim)
+	clear_selection()
+	hud.build_menu.open_free(planet_view.building_defs, float(sim.get_stardust()), building)
 
 
 ## M2.1: from a ground building's menu to the build list of the slot above it.

@@ -177,6 +177,17 @@ struct SiegeShell {
   bool active = false;
 };
 
+// Light motes (systems/motes.h): sparks in the sun beam a tap collects.
+inline constexpr uint32_t kMaxMotes = 8;
+struct Mote {
+  float x = 0.0f, y = 0.0f;  // world position
+  float ttl = 0.0f;          // seconds left
+  float life = 0.0f;         // seconds it lives in all
+  float value = 0.0f;        // stardust when collected
+  uint32_t id = 0;           // unique in the run (CollectMote names it)
+  bool active = false;
+};
+
 struct SunPath;
 
 struct World {
@@ -287,6 +298,12 @@ struct World {
   std::vector<uint8_t> cardStacks;    // per card: times picked
   std::vector<uint8_t> cardUnlocked;  // per card: prerequisites met at some point (sticky)
   Rng cardRng;                        // its own stream: offers never shift world.rng
+  // --- light motes (systems/motes.h); hashed once one was collected ---
+  Mote motes[kMaxMotes];
+  float moteTimer = 0.0f;      // seconds to the next spawn (0 = roll a new interval)
+  uint32_t moteSerial = 0;     // ids handed out so far
+  uint32_t motesCollected = 0;
+  Rng moteRng;                 // its own stream: motes never shift world.rng
   // Derived from cardStacks by recomputeCardMods (not hashed).
   struct CardMods {
     float beamWidthMult = 1.0f;

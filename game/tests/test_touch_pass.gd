@@ -303,3 +303,119 @@ func test_press_lights_the_slot_under_the_finger() -> void:
 	assert_int(game.planet_view.pressed_site).is_equal(at)
 	game.input_router.handle_event(touch(0, game.slot_screen_position(at), false))
 	assert_int(game.planet_view.pressed_site).is_equal(-1)
+
+
+# --- drag to build ---
+
+func _mouse(pos: Vector2, pressed: bool) -> InputEventMouseButton:
+	var e: InputEventMouseButton = InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	e.position = pos
+	e.global_position = pos
+	return e
+
+
+func _motion(pos: Vector2) -> InputEventMouseMotion:
+	var e: InputEventMouseMotion = InputEventMouseMotion.new()
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	e.position = pos
+	e.global_position = pos
+	return e
+
+
+func _drag_tile(game: Game, building: int, to: Vector2) -> void:
+	var tile: Button = game.hud.build_menu.building_button(building)
+	var from: Vector2 = tile.get_global_rect().get_center()
+	tile.gui_input.emit(_mouse(from, true))
+	tile.gui_input.emit(_motion(from.lerp(to, 0.5)))
+	tile.gui_input.emit(_motion(to))
+	tile.gui_input.emit(_mouse(to, false))
+
+
+func test_dragging_a_tile_onto_a_slot_builds_there_and_keeps_the_grid_open() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	var menu: BuildMenu = game.hud.build_menu
+	var n: int = game.planet_view.slot_count
+	sim.debug_set_stardust(10000.0)
+	_tap_at(game, game.slot_screen_position(n / 2))
+	var defs: Array[Dictionary] = sim.get_building_defs()
+	var gatling: int = -1
+	for def: Dictionary in defs:
+		if str(def["id"]) == "gatling":
+			gatling = int(def["index"])
+	var target: int = n / 2 + 3
+	sim.clear_calls()
+	_drag_tile(game, gatling, game.slot_screen_position(target))
+	var placed: Array[Array] = sim.calls_to(&"place_building")
+	assert_int(placed.size()).is_equal(1)
+	assert_int(placed[0][0]).is_equal(target)
+	assert_int(placed[0][1]).is_equal(gatling)
+	assert_bool(menu.is_open()).is_true()
+	assert_int(menu.slot).is_equal(-1)
+	assert_int(game.selected_slot).is_equal(-1)
+	# The next drag builds again, straight from the open grid.
+	_drag_tile(game, gatling, game.slot_screen_position(target + 2))
+	assert_int(sim.calls_to(&"place_building").size()).is_equal(2)
+
+
+func test_dropping_off_the_ring_or_on_a_building_builds_nothing() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	var n: int = game.planet_view.slot_count
+	sim.place_building(n / 2 + 1, 0, 0.0)
+	game.planet_view.sync()
+	_tap_at(game, game.slot_screen_position(n / 2))
+	sim.clear_calls()
+	_drag_tile(game, 0, game.world_to_screen(Vector2(-game.planet_view.radius * 4.0, 0.0)))
+	_drag_tile(game, 0, game.slot_screen_position(n / 2 + 1))
+	assert_int(sim.calls_to(&"place_building").size()).is_equal(0)
+	assert_int(game.selected_slot).is_equal(n / 2)  # the menu's own pick is back
+
+
+# --- light motes ---
+
+func test_tapping_a_mote_collects_it_in_any_view() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	var where: Vector2 = Vector2(0.0, -game.planet_view.radius - 120.0)
+	for band: int in [BandController.Band.SURFACE, BandController.Band.ORBIT]:
+		game.bands.snap_to(band)
+		var id: int = sim.debug_add_mote(where)
+		var before: float = float(sim.get_stardust())
+		sim.clear_calls()
+		# A thumb lands a little off the spark: still collected.
+		_tap_at(game, game.world_to_screen(where) + Vector2(30.0, 0.0))
+		assert_int(sim.calls_to(&"collect_mote").size()).is_equal(1)
+		assert_int(sim.calls_to(&"collect_mote")[0][0]).is_equal(id)
+		assert_float(float(sim.get_stardust())).is_equal_approx(before + 3.0, 0.001)
+		assert_int(game.selected_slot).is_equal(-1)
+	assert_int(game.bands.band).is_equal(BandController.Band.ORBIT)
+
+
+func test_real_sim_motes_appear_in_waves_and_a_tap_pays() -> void:
+	var game: Game = auto_free(Game.new())
+	game.planet_picker_enabled = false
+	game.weapon_id = "slingshot"
+	add_child(game)
+	var sim: SimServer = game.sim as SimServer
+	sim.step_ticks(1)
+	sim.start_wave()
+	var motes: Array = []
+	for k: int in 30 * 30:
+		sim.step_ticks(1)
+		motes = sim.get_motes()
+		if not motes.is_empty():
+			break
+	assert_bool(motes.is_empty()).is_false()
+	var m: Dictionary = motes[0]
+	var before: float = float(sim.get_stardust())
+	game.bands.snap_to(BandController.Band.ORBIT)
+	game._on_tapped(game.world_to_screen(Vector2(float(m["x"]), float(m["y"]))))
+	sim.step_ticks(1)
+	assert_float(float(sim.get_stardust())).is_greater_equal(before + float(m["value"]) - 0.01)
+	var collected: bool = false
+	for e: Dictionary in sim.drain_events():
+		collected = collected or str(e["type"]) == "MoteCollected"
+	assert_bool(collected).is_true()
