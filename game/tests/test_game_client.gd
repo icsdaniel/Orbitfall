@@ -232,9 +232,9 @@ func test_double_tap_toggles_band_and_slow_time_is_sent_as_a_command() -> void:
 	assert_float(sim.get_time_scale()).is_equal_approx(0.75, 0.0001)
 	# Double-tap: Orbit, back to normal speed.
 	var count: int = scales.size()
-	tap(game.input_router, Vector2(640.0, 200.0))
+	tap(game.input_router, Vector2(250.0, 300.0))
 	game.input_router.advance(0.1)
-	tap(game.input_router, Vector2(640.0, 200.0))
+	tap(game.input_router, Vector2(250.0, 300.0))
 	assert_int(bands.band).is_equal(BandController.Band.ORBIT)
 	scales = sim.calls_to(&"set_time_scale")
 	assert_int(scales.size()).is_equal(count + 1)
@@ -246,9 +246,9 @@ func test_double_tap_toggles_band_and_slow_time_is_sent_as_a_command() -> void:
 	assert_int(sim.calls_to(&"set_time_scale").size()).is_equal(count + 1)
 	# Double-tap again: Surface, slow again.
 	game.input_router.advance(1.0)
-	tap(game.input_router, Vector2(640.0, 200.0))
+	tap(game.input_router, Vector2(250.0, 300.0))
 	game.input_router.advance(0.1)
-	tap(game.input_router, Vector2(640.0, 200.0))
+	tap(game.input_router, Vector2(250.0, 300.0))
 	assert_int(bands.band).is_equal(BandController.Band.SURFACE)
 	assert_float(sim.calls_to(&"set_time_scale")[-1][0]).is_equal_approx(0.75, 0.0001)
 

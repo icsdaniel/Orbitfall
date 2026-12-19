@@ -1,5 +1,11 @@
 class_name WeaponHud
-extends PanelContainer
+extends Control
+## Touch pass: the weapon lives under the right thumb. A round FIRE button sits
+## in the bottom-right corner during a wave (START WAVE takes the spot between
+## waves) with its recharge ring around it; the Orbital Gun's ALT column (big
+## up / down steps) sits to its left, the status line (name, charges, light)
+## above WATCH, and SKILLS under the top bar. The node itself is a zero-size
+## anchor at the corner; only its buttons take touches (touch_controls()).
 ## M5.1 the run's weapon on the HUD: name, charge pips, the recharge bar (with
 ## "2x LIT" while the mount is in the light), FIRE and SKILLS (with the unspent
 ## skill points). A weapon fires only from the player (Q2): FIRE or X. A
@@ -21,6 +27,17 @@ extends PanelContainer
 signal fire_requested  # a mount weapon, or X with no cursor
 signal skills_requested
 
+const FIRE_SIZE: float = 112.0
+const RING_WIDTH: float = 7.0
+## Gap between FIRE and the column left of it (ALT, or the status line).
+const GAP: float = 24.0
+const ALT_WIDTH: float = 64.0
+## The status line and the ALT column end this far above the corner, so START
+## WAVE (between waves) and WATCH stay clear.
+const ABOVE_START: float = 112.0
+## ALT up / down: a tap moves this share of the altitude range.
+const ALT_TAP_FRAC: float = 0.125
+
 var sim: Node
 ## True while a free-aim weapon waits for the tap that names its target.
 var armed: bool = false
@@ -31,82 +48,104 @@ var charge_seconds: float = 0.8
 
 var _name: Label
 var _pips: Label
-var _bar: ProgressBar
 var _lit: Label
 var _hint: Label
+var _status: VBoxContainer
 var fire_button: Button
 var skills_button: Button
 ## M5.6: gold "+N" badge on SKILLS while a skill point is unspent.
 var skills_badge: Label
 var _info: Dictionary = {}
-## M5.9: the orbit weapon's altitude slider row and its stats line.
-var altitude_row: HBoxContainer
+## The recharge ring around FIRE: 0..1 and whether the mount is lit.
+var _recharge: float = 1.0
+var _lit_now: bool = false
+## M5.9: the orbit weapon's altitude column and its stats line. The slider is
+## the altitude's value holder (hidden); the up / down buttons step it.
+var altitude_row: VBoxContainer
 var altitude_slider: HSlider
+var altitude_up: Button
+var altitude_down: Button
 var _altitude_value: Label
 var _orbit_stats: Label
-var _dragging: bool = false
 var _syncing: bool = false  # refresh() moves the slider: no command
 
 
 func _init() -> void:
 	name = "WeaponHud"
-	add_theme_stylebox_override(&"panel", UiKit.panel_style())
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override(&"separation", 4)
-	add_child(box)
+	fire_button = UiKit.button("FIRE" + UiKit.key_hint("\nX"), Vector2(FIRE_SIZE, FIRE_SIZE), Color(0.50, 0.22, 0.16))
+	fire_button.name = "Fire"
+	fire_button.add_theme_font_size_override(&"font_size", 22)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
+		var style: StyleBoxFlat = fire_button.get_theme_stylebox(state) as StyleBoxFlat
+		if style != null:
+			style.set_corner_radius_all(int(FIRE_SIZE * 0.5))
+	fire_button.pressed.connect(_on_fire_pressed)
+	add_child(fire_button)
+	_place(fire_button, 0.0, 0.0)
+
+	_status = VBoxContainer.new()
+	_status.name = "Status"
+	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status.alignment = BoxContainer.ALIGNMENT_END
+	_status.add_theme_constant_override(&"separation", 2)
+	add_child(_status)
 	var head: HBoxContainer = HBoxContainer.new()
+	head.alignment = BoxContainer.ALIGNMENT_END
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_theme_constant_override(&"separation", 10)
-	box.add_child(head)
+	_status.add_child(head)
 	_name = UiKit.label("", 22)
 	head.add_child(_name)
 	_pips = UiKit.label("", 22, Palette.LIT)
 	head.add_child(_pips)
 	_lit = UiKit.label("", 20, Palette.LIT)
 	head.add_child(_lit)
-	_bar = ProgressBar.new()
-	_bar.show_percentage = false
-	_bar.custom_minimum_size = Vector2(220.0, 10.0)
-	_bar.max_value = 1.0
-	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(_bar)
-	altitude_row = HBoxContainer.new()  # M5.9
+	_orbit_stats = UiKit.label("", 20, Palette.TEXT_DIM)
+	_orbit_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_orbit_stats.visible = false
+	_status.add_child(_orbit_stats)
+	_hint = UiKit.label("", 20, Palette.TEXT_DIM)  # M5.2: how to pull
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hint.visible = false
+	_status.add_child(_hint)
+
+	altitude_row = VBoxContainer.new()  # M5.9
 	altitude_row.name = "AltitudeRow"
-	altitude_row.add_theme_constant_override(&"separation", 8)
+	altitude_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	altitude_row.add_theme_constant_override(&"separation", 4)
 	altitude_row.visible = false
-	box.add_child(altitude_row)
-	altitude_row.add_child(UiKit.label("ALT", 18, Palette.TEXT_DIM))
+	add_child(altitude_row)
+	var alt_label: Label = UiKit.label("ALT", 18, Palette.TEXT_DIM)
+	alt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	altitude_row.add_child(alt_label)
+	altitude_up = UiKit.button("▲", Vector2(ALT_WIDTH, 56.0), Color(0.20, 0.26, 0.40))
+	altitude_up.name = "AltitudeUp"
+	altitude_up.pressed.connect(func() -> void: step_altitude(1))
+	altitude_row.add_child(altitude_up)
+	_altitude_value = UiKit.label("", 20)
+	_altitude_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	altitude_row.add_child(_altitude_value)
+	altitude_down = UiKit.button("▼", Vector2(ALT_WIDTH, 56.0), Color(0.20, 0.26, 0.40))
+	altitude_down.name = "AltitudeDown"
+	altitude_down.pressed.connect(func() -> void: step_altitude(-1))
+	altitude_row.add_child(altitude_down)
 	altitude_slider = HSlider.new()
 	altitude_slider.name = "AltitudeSlider"
-	altitude_slider.custom_minimum_size = Vector2(190.0, 40.0)  # thumb-sized for touch
-	altitude_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	altitude_slider.visible = false
 	altitude_slider.step = 5.0
 	altitude_slider.focus_mode = Control.FOCUS_NONE  # keys stay with the game
 	altitude_slider.value_changed.connect(_on_altitude_changed)
-	altitude_slider.drag_started.connect(func() -> void: _dragging = true)
-	altitude_slider.drag_ended.connect(func(_changed: bool) -> void: _dragging = false)
-	altitude_row.add_child(altitude_slider)
-	_altitude_value = UiKit.label("", 18)
-	_altitude_value.custom_minimum_size = Vector2(44.0, 0.0)
-	altitude_row.add_child(_altitude_value)
-	_orbit_stats = UiKit.label("", 20, Palette.TEXT_DIM)
-	_orbit_stats.visible = false
-	box.add_child(_orbit_stats)
-	_hint = UiKit.label("", 20, Palette.TEXT_DIM)  # M5.2: how to pull
-	_hint.visible = false
-	box.add_child(_hint)
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 10)
-	box.add_child(row)
-	fire_button = UiKit.button("FIRE" + UiKit.key_hint("  X"), Vector2(130.0, 64.0), Color(0.50, 0.22, 0.16))
-	fire_button.name = "Fire"
-	fire_button.pressed.connect(_on_fire_pressed)
-	row.add_child(fire_button)
-	skills_button = UiKit.button("SKILLS" + UiKit.key_hint("  K"), Vector2(150.0, 64.0), Color(0.20, 0.24, 0.42))
+	add_child(altitude_slider)
+	_place(altitude_row, FIRE_SIZE + GAP, ABOVE_START)
+
+	skills_button = UiKit.button("SKILLS" + UiKit.key_hint("  K"), Vector2(150.0, 56.0), Color(0.20, 0.24, 0.42))
 	skills_button.name = "Skills"
+	skills_button.top_level = true  # the HUD puts it under the top bar (place_skills)
 	skills_button.add_theme_font_size_override(&"font_size", 20)
 	skills_button.pressed.connect(func() -> void: skills_requested.emit())
-	row.add_child(skills_button)
+	add_child(skills_button)
 	skills_badge = UiKit.label("", 18, Color(0.08, 0.06, 0.02))
 	skills_badge.name = "SkillsBadge"
 	var badge_style: StyleBoxFlat = UiKit.panel_style(Palette.LIT)
@@ -124,6 +163,28 @@ func _init() -> void:
 	skills_badge.position += Vector2(6.0, -8.0)
 
 
+## Puts `control` with its bottom-right corner `right` / `bottom` pixels left of
+## and above this node (the HUD pins it at the screen's bottom-right corner).
+func _place(control: Control, right: float, bottom: float) -> void:
+	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control.offset_left = -right
+	control.offset_right = -right
+	control.offset_top = -bottom
+	control.offset_bottom = -bottom
+	control.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	control.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+
+## The buttons that take touches (the HUD keeps world taps off them).
+func touch_controls() -> Array[Control]:
+	return [fire_button, skills_button, altitude_up, altitude_down]
+
+
+## SKILLS sits under the top bar, whose height changes (drills add a row).
+func place_skills(top_left: Vector2) -> void:
+	skills_button.position = top_left
+
+
 ## Pulls SimServer.get_weapon() into the widget.
 func refresh() -> void:
 	if sim == null or not sim.has_method(&"get_weapon"):
@@ -137,26 +198,32 @@ func refresh() -> void:
 		return
 	var charges: int = int(_info.get("charges", 0))
 	var most: int = int(_info.get("charges_max", 1))
+	var in_wave: bool = int(sim.get_phase()) == 1
 	_name.text = str(_info.get("name", ""))
 	_name.add_theme_color_override(&"font_color", Palette.NAMED.get(str(_info.get("color", "")), Palette.TEXT))
 	_pips.text = "●".repeat(charges) + "○".repeat(maxi(most - charges, 0))
-	_bar.value = float(_info.get("recharge_frac", 1.0)) if charges < most else 1.0
-	_lit.text = ("%sx LIT" % num(float(_info.get("light_mult", 2.0)))) if bool(_info.get("lit", false)) else "dark"
-	_lit.add_theme_color_override(&"font_color", Palette.LIT if bool(_info.get("lit", false)) else Palette.TEXT_DIM)
-	fire_button.disabled = charges <= 0 or int(sim.get_phase()) != 1
+	_recharge = float(_info.get("recharge_frac", 1.0)) if charges < most else 1.0
+	_lit_now = bool(_info.get("lit", false))
+	_lit.text = ("%sx LIT" % num(float(_info.get("light_mult", 2.0)))) if _lit_now else "dark"
+	_lit.add_theme_color_override(&"font_color", Palette.LIT if _lit_now else Palette.TEXT_DIM)
+	# Between waves START WAVE takes the corner (weapons only fire in a wave).
+	fire_button.visible = in_wave
+	fire_button.disabled = charges <= 0 or not in_wave
 	if is_marking():  # M5.8: LAUNCH the waiting marks now
 		var waiting: int = int(_info.get("marks", 0))
-		fire_button.disabled = waiting <= 0 or int(sim.get_phase()) != 1
-		fire_button.text = ("LAUNCH %d · %ss" % [waiting, num(snappedf(float(_info.get("salvo_in", 0.0)), 0.1))]) \
-				if waiting > 0 else "TAP ENEMY"
+		fire_button.disabled = waiting <= 0 or not in_wave
+		fire_button.text = ("LAUNCH %d\n%ss" % [waiting, num(snappedf(float(_info.get("salvo_in", 0.0)), 0.1))]) \
+				if waiting > 0 else "TAP\nENEMY"
 		armed = false
 	else:
 		if fire_button.disabled:
 			armed = false
-		fire_button.text = "TAP TARGET" if armed else "FIRE" + UiKit.key_hint("  X")
+		fire_button.text = "TAP\nTARGET" if armed else "FIRE" + UiKit.key_hint("\nX")
 	_hint.visible = has_power()
 	_hint.text = "Drag from the core" + UiKit.key_hint(", or hold X")
 	_refresh_orbit()
+	# The status line sits left of the ALT column, or of FIRE without one.
+	_place(_status, FIRE_SIZE + GAP + (ALT_WIDTH + GAP if is_orbit() else 0.0), ABOVE_START)
 	if fire_button.disabled:
 		key_charging = false
 		key_power = 0.0
@@ -165,6 +232,25 @@ func refresh() -> void:
 	# M5.6: level-ups earn the points; the badge says one waits to be spent.
 	skills_badge.visible = points > 0
 	skills_badge.text = "+%d" % points
+	queue_redraw()
+
+
+## The recharge ring around FIRE: gold while the mount is lit, else blue-grey.
+func _draw() -> void:
+	if not fire_button.visible:
+		return
+	var c: Vector2 = Vector2(-FIRE_SIZE * 0.5, -FIRE_SIZE * 0.5)
+	var r: float = FIRE_SIZE * 0.5 + RING_WIDTH
+	draw_arc(c, r, 0.0, TAU, 64, Color(Palette.TEXT_DIM, 0.35), RING_WIDTH, true)
+	if _recharge > 0.0:
+		var tint: Color = Palette.LIT if _lit_now else Color(0.55, 0.65, 0.85)
+		draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(_recharge, 0.0, 1.0), 64, tint, RING_WIDTH, true)
+
+
+## M5.9: ALT up / down: steps the altitude by an eighth of its range.
+func step_altitude(direction: int) -> void:
+	var span: float = altitude_slider.max_value - altitude_slider.min_value
+	altitude_slider.value = altitude_slider.value + float(direction) * maxf(span * ALT_TAP_FRAC, altitude_slider.step)
 
 
 ## M5.9: slider range and value, the altitude's stats, the barrel's wait.
@@ -177,8 +263,7 @@ func _refresh_orbit() -> void:
 	_syncing = true  # a new min / max clamps the value and would emit value_changed
 	altitude_slider.min_value = float(_info.get("altitude_min", 0.0))
 	altitude_slider.max_value = float(_info.get("altitude_max", 1.0))
-	if not _dragging:
-		altitude_slider.set_value_no_signal(float(_info.get("altitude", 0.0)))
+	altitude_slider.set_value_no_signal(float(_info.get("altitude", 0.0)))
 	_syncing = false
 	_altitude_value.text = "%d" % roundi(float(_info.get("altitude", 0.0)))
 	_orbit_stats.text = "Sweep %d°/s · Reach %d · Dmg %s" % [
