@@ -7,7 +7,7 @@ extends Button
 ## the ability's colour while it runs), the recharge speed ("x1.6") with a sun
 ## dot while lit, its name under it and the key in the corner. Fires only from
 ## the player (Q2): a tap / click, or R. Bottom right, above START WAVE (right
-## thumb; the weapon sits on the left thumb). Hidden until an ability is picked.
+## thumb, above the weapon's round FIRE). Hidden until an ability is picked.
 ## M5.5: a targeted ability (Meteor Call) needs a point: a tap / click on the
 ## button arms it ("TAP TARGET") and the next tap on the world fires there
 ## (the game calls activate_at); R fires at the mouse cursor (aim_requested).

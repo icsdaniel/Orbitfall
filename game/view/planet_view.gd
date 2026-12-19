@@ -15,7 +15,7 @@ const BEAM_LENGTH: float = 4000.0
 const BUILDING_RADIUS: float = 6.2
 const BUILDING_OFFSET: float = 7.5
 ## Buildings never draw smaller than this on screen (Orbit band readability).
-const BUILDING_MIN_PX: float = 7.5
+const BUILDING_MIN_PX: float = 10.0
 ## Gap between a ground marker and the elevated marker above it (world units).
 const ELEVATED_GAP: float = 3.0
 ## Link colour per aura stat: range, fire rate, damage, income, detect (M2.6),

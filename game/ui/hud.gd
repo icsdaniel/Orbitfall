@@ -207,13 +207,17 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	for def: Dictionary in _enemy_defs:
 		_enemy_names[str(def.get("id", ""))] = str(def.get("name", def.get("id", "")))
 
-	weapon_hud = WeaponHud.new()  # M5.1: above the rotate buttons (left thumb)
+	# Touch pass: the weapon is under the right thumb: round FIRE in the corner
+	# (START WAVE's spot, which is hidden in a wave), the planet ability above it.
+	weapon_hud = WeaponHud.new()  # M5.1
 	weapon_hud.sim = sim
-	_pin(weapon_hud, 0.0, 1.0, Vector2(16.0, -172.0), Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BEGIN)
-	ability_button = AbilityButton.new()  # M5.4: above START WAVE (right thumb; the weapon is on the left)
+	_pin(weapon_hud, 1.0, 1.0, Vector2(-22.0, -22.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
+	_interactive.erase(weapon_hud)  # a zero-size anchor: only its buttons take touches
+	_interactive.append_array(weapon_hud.touch_controls())
+	ability_button = AbilityButton.new()  # M5.4: above FIRE / START WAVE (right thumb)
 	ability_button.sim = sim
-	ability_button.custom_minimum_size.x = 150.0
-	_pin(ability_button, 1.0, 1.0, Vector2(-66.0, -116.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
+	ability_button.custom_minimum_size.x = 120.0
+	_pin(ability_button, 1.0, 1.0, Vector2(-18.0, -160.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
 	ability_button.activate_requested.connect(ability_button.activate)
 	# Touch pass: the open build menu sits over the right-thumb buttons, so it
 	# must also take the touches there (later siblings get input first).
@@ -258,6 +262,7 @@ func refresh() -> void:
 	var stardust: float = sim.get_stardust()
 	var income: float = sim.get_income_per_second()
 	weapon_hud.refresh()  # M5.1
+	weapon_hud.place_skills(Vector2(10.0, _top_bar.get_global_rect().end.y + 8.0))
 	ability_button.refresh()  # M5.4
 	if sim.has_method(&"get_instability"):  # M2.7: drills earn too
 		var info: Dictionary = sim.get_instability()
