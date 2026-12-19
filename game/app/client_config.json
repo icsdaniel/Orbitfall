@@ -30,7 +30,9 @@
     "doubleTapPx": 56,
     "longPressSeconds": 0.5,
     "wheelStep": 1.2,
-    "slotPickPx": 44
+    "slotPickPx": 44,
+    "slotPickInnerFrac": 0.45,
+    "slotPickOuterPx": 90
   },
   "sim": { "threaded": true, "forecastCount": 5 },
   "tunables": [

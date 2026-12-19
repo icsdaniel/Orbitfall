@@ -98,11 +98,11 @@ func _init() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 10)
 	box.add_child(row)
-	fire_button = UiKit.button("FIRE  X", Vector2(130.0, 64.0), Color(0.50, 0.22, 0.16))
+	fire_button = UiKit.button("FIRE" + UiKit.key_hint("  X"), Vector2(130.0, 64.0), Color(0.50, 0.22, 0.16))
 	fire_button.name = "Fire"
 	fire_button.pressed.connect(_on_fire_pressed)
 	row.add_child(fire_button)
-	skills_button = UiKit.button("SKILLS  K", Vector2(150.0, 64.0), Color(0.20, 0.24, 0.42))
+	skills_button = UiKit.button("SKILLS" + UiKit.key_hint("  K"), Vector2(150.0, 64.0), Color(0.20, 0.24, 0.42))
 	skills_button.name = "Skills"
 	skills_button.add_theme_font_size_override(&"font_size", 20)
 	skills_button.pressed.connect(func() -> void: skills_requested.emit())
@@ -153,15 +153,15 @@ func refresh() -> void:
 	else:
 		if fire_button.disabled:
 			armed = false
-		fire_button.text = "TAP TARGET" if armed else "FIRE  X"
+		fire_button.text = "TAP TARGET" if armed else "FIRE" + UiKit.key_hint("  X")
 	_hint.visible = has_power()
-	_hint.text = "Drag from the core, or hold X"
+	_hint.text = "Drag from the core" + UiKit.key_hint(", or hold X")
 	_refresh_orbit()
 	if fire_button.disabled:
 		key_charging = false
 		key_power = 0.0
 	var points: int = int(_info.get("skill_points", 0))
-	skills_button.text = "SKILLS (%d)" % points if points > 0 else "SKILLS  K"
+	skills_button.text = "SKILLS (%d)" % points if points > 0 else "SKILLS" + UiKit.key_hint("  K")
 	# M5.6: level-ups earn the points; the badge says one waits to be spent.
 	skills_badge.visible = points > 0
 	skills_badge.text = "+%d" % points

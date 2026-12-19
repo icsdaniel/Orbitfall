@@ -146,7 +146,7 @@ func _draw() -> void:
 	if is_lit() and not ready:
 		draw_string(font, c + Vector2(-r - 2.0, -r + 12.0), QuickBarEntry.mult_text(rate),
 			HORIZONTAL_ALIGNMENT_LEFT, 44.0, 16, Palette.LIT)
-	draw_string(font, c + Vector2(-r, r - 2.0), KEY_TEXT, HORIZONTAL_ALIGNMENT_LEFT, 20.0, 16, Palette.TEXT_DIM)
+	draw_string(font, c + Vector2(-r, r - 2.0), UiKit.key_hint(KEY_TEXT), HORIZONTAL_ALIGNMENT_LEFT, 20.0, 16, Palette.TEXT_DIM)
 	var label: String = "TAP TARGET" if armed else ability_name
 	draw_string(font, Vector2(0.0, SIZE + 18.0), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, 17,
 		Palette.TEXT if armed else color)

@@ -172,7 +172,7 @@ func _show_path(i: int, path: Dictionary) -> void:
 	if bool(path.get("locked", false)):
 		button.text = "%s   locked: other path chosen" % next_name
 	elif can:
-		button.text = "[%d] %s   %d" % [i + 1, next_name, cost]
+		button.text = "%s%s   %d" % [UiKit.key_hint("[%d] " % (i + 1)), next_name, cost]
 	else:
 		button.text = "%s   need %d" % [next_name, cost]
 		button.add_theme_color_override(&"font_disabled_color", Palette.THREAT)

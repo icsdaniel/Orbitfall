@@ -236,7 +236,7 @@ func test_wide_footprint_covers_slots_and_any_covered_slot_opens_its_menu() -> v
 	assert_float(view.site_world_angle(12)).is_equal_approx(view.slot_world_angle(13), 0.0001)
 	# The build menu lists it with its size.
 	_tap_site(game, 20)
-	assert_str(game.hud.build_menu.building_button(wide).text).contains("(3 slots)")
+	assert_str(game.hud.build_menu.building_button(wide).tooltip_text).contains("(3 slots)")
 	# Tapping a covered slot opens the building; Sell frees all three slots.
 	_tap_site(game, 14)
 	var menu: BuildMenu = game.hud.build_menu

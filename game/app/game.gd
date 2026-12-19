@@ -83,6 +83,10 @@ var _end_arg: String = ""
 var _screenshot_path: String = ""
 var _codex_arg: bool = false
 var _slot_pick_px: float = 44.0
+## Touch pass: Build-view taps pick a slot by angle from this share of the
+## planet radius out to this many px past the outer ring.
+var _slot_pick_inner_frac: float = 0.45
+var _slot_pick_outer_px: float = 90.0
 var _play: String = ""
 var _autoplay: Autoplay
 var _ff_wave: int = 0
@@ -143,6 +147,8 @@ func _ready() -> void:
 	_parse_args()
 	config = ClientConfig.load_default()
 	_slot_pick_px = config.num("input", "slotPickPx", _slot_pick_px)
+	_slot_pick_inner_frac = config.num("input", "slotPickInnerFrac", _slot_pick_inner_frac)
+	_slot_pick_outer_px = config.num("input", "slotPickOuterPx", _slot_pick_outer_px)
 	_create_sim()
 	_build_scene()
 	if _planet_arg != "":
@@ -529,6 +535,7 @@ func _build_scene() -> void:
 	hud.build_menu.activate_requested.connect(_on_activate_requested)  # M2.6
 	hud.build_menu.aim_step_requested.connect(_on_aim_step_requested)  # M2.11
 	hud.build_menu.closed.connect(_on_menu_closed)
+	hud.build_menu.slot_step_requested.connect(step_selection)  # touch pass
 	actives = ActivesController.new(sim, planet_view, hud.quick_bar)  # M5.3
 	marks = MarkController.new(sim, self)  # M5.8: tap / Tab / T marking for Target Missiles
 	add_child(marks)
@@ -697,6 +704,15 @@ func _slot_at_screen(screen_pos: Vector2) -> int:
 	return planet_view.slot_at(world, _slot_pick_px / maxf(camera.get_zoom_value(), 0.01))
 
 
+## Touch pass: the site a Build-view tap means: anywhere in the wedge around a
+## slot, from inside the planet's rim out past its outer ring (`site_near`).
+func _site_for_tap(screen_pos: Vector2) -> int:
+	planet_view.sync()
+	var zoom: float = maxf(camera.get_zoom_value(), 0.01)
+	return planet_view.site_near(camera.screen_to_world(screen_pos), _slot_pick_inner_frac,
+		_slot_pick_outer_px / zoom)
+
+
 ## M2.1: the site (either ring) under a screen position, or -1.
 func _site_at_screen(screen_pos: Vector2) -> int:
 	planet_view.sync()
@@ -848,7 +864,7 @@ func _on_tapped(screen_pos: Vector2) -> void:
 			marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
 		return
 	_tap_switched_view = false
-	_select_site(_site_at_screen(screen_pos))
+	_select_site(_site_for_tap(screen_pos))
 
 
 func _on_long_pressed(screen_pos: Vector2) -> void:
@@ -858,7 +874,14 @@ func _on_long_pressed(screen_pos: Vector2) -> void:
 		_select_site(site)
 
 
-func _on_double_tapped(_screen_pos: Vector2) -> void:
+func _on_double_tapped(screen_pos: Vector2) -> void:
+	# Touch pass: two quick taps on the slot ring are two picks (a near miss
+	# and its correction), not a view toggle; double-tap elsewhere toggles.
+	if bands.band == BandController.Band.SURFACE and not _tap_switched_view:
+		var site: int = _site_for_tap(screen_pos)
+		if site >= 0:
+			_select_site(site)
+			return
 	clear_selection()
 	if _tap_switched_view:
 		# The first tap already took the Watch view to Build.
@@ -1057,6 +1080,31 @@ func _on_aim_step_requested(direction: int) -> void:
 # --- M2.11 bent aim (end) ---
 
 
+## Touch pass: moves the selection to the neighbouring slot, +1 clockwise on
+## screen (as the > rotate button turns the planet), -1 the other way, on the
+## same ring when it can be used there, else on the ground. A wide building
+## counts as one stop.
+func step_selection(direction: int) -> void:
+	if selected_slot < 0 or planet_view.slot_count <= 0 or direction == 0:
+		return
+	var n: int = planet_view.slot_count
+	var from: int = planet_view.site_owner(planet_view.site_of(selected_slot, selected_layer))
+	var slot: int = selected_slot
+	for _i: int in n:
+		slot = posmod(slot + signi(direction), n)
+		var owner: int = planet_view.site_owner(planet_view.site_of(slot, selected_layer))
+		if from < 0 or owner != from:
+			break
+	var landed: int = planet_view.site_owner(planet_view.site_of(slot, selected_layer))
+	if landed >= 0:  # any slot of a wide building selects it at its anchor
+		slot = planet_view.site_slot(landed)
+	var layer: int = selected_layer
+	if layer > 0 and planet_view.site_owner(planet_view.site_of(slot, layer)) < 0 \
+			and planet_view.site_owner(slot) < 0:
+		layer = 0
+	_select_slot(slot, layer)
+
+
 func _on_menu_closed() -> void:
 	selected_slot = -1
 	selected_layer = 0
@@ -1146,6 +1194,8 @@ func _parse_args() -> void:
 			_ff_orbital = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--end="):
 			_end_arg = arg.get_slice("=", 1)
+		elif arg == "--touch":  # touch pass: the phone HUD (no keyboard hints) on desktop
+			UiKit.force_touch = true
 		elif arg == "--codex":  # M2.3: start with the codex open (screenshots)
 			_codex_arg = true
 		elif arg == "--screenshot" and i + 1 < args.size():

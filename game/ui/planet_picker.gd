@@ -40,7 +40,7 @@ func _init() -> void:
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_row.add_theme_constant_override(&"separation", 22)
 	box.add_child(_row)
-	var hint: Label = UiKit.label("Tap a planet, or press 1 / 2 / 3 then Enter", 20, Palette.TEXT_DIM)
+	var hint: Label = UiKit.label("Tap a planet" + UiKit.key_hint(", or press 1 / 2 / 3 then Enter"), 20, Palette.TEXT_DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)
 	_start = UiKit.button("START", Vector2(300.0, 80.0), Color(0.14, 0.46, 0.26))

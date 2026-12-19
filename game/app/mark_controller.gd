@@ -11,7 +11,7 @@ extends Node
 ## Nothing is ever marked without one of these inputs (no auto-targeting, Q2).
 ## Reticles are drawn by WeaponView from get_weapon_marks() and `focus_pos`.
 
-const TAP_PX: float = 30.0
+const TAP_PX: float = 48.0
 const FLOATS: int = 16  # per enemy instance in get_enemy_buffer()
 
 var sim: Node

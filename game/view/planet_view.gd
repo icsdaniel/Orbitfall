@@ -246,6 +246,34 @@ func marker_radius(layer: int) -> float:
 	return radius + BUILDING_OFFSET + br - BUILDING_RADIUS + float(layer) * (2.0 * br + ELEVATED_GAP)
 
 
+## Touch pass: the site a finger on or near the rim means. The slot is the
+## nearest one by ANGLE, so the whole wedge around a slot is its hit area, from
+## `inner_frac` of the planet radius out to `outer_margin` (world units) past the
+## outermost usable ring. The ring is the one whose marker radius is nearest the
+## finger; the elevated ring counts only where it could be used (as site_at).
+## -1 outside that band.
+func site_near(world: Vector2, inner_frac: float, outer_margin: float) -> int:
+	if slot_count <= 0:
+		return -1
+	var dist: float = world.length()
+	if dist < radius * inner_frac:
+		return -1
+	var local: float = wrapf(world.angle() - rotation_angle, 0.0, TAU)
+	var slot: int = roundi(local / TAU * float(slot_count)) % slot_count
+	var best: int = slot
+	var top: int = 0
+	for layer: int in range(1, layer_count):
+		if site_owner(slot) < 0 and site_owner(slot + layer * slot_count) < 0:
+			continue
+		top = layer
+		var mid: float = 0.5 * (marker_radius(layer - 1) + marker_radius(layer))
+		if dist >= mid:
+			best = slot + layer * slot_count
+	if dist > marker_radius(top) + outer_margin:
+		return -1
+	return best
+
+
 ## Centre of a site's marker (where it is drawn and tapped).
 func site_position(site: int) -> Vector2:
 	return Vector2.from_angle(site_world_angle(site)) * marker_radius(site_layer(site))
@@ -622,6 +650,13 @@ func _draw_selection() -> void:
 			ShapeDraw.draw(self, Palette.shape_of(def.get("shape", 0)), centre,
 				br, angle + PI * 0.5, Color(ghost, 0.6), 0.8)
 	draw_arc(centre, br + 3.5, 0.0, TAU, 24, Palette.TEXT, maxf(1.2, 2.0 * px), true)
+	# Touch pass: a pointer outside the rings, so the pick reads at a glance
+	# even under a thumb.
+	var tip: Vector2 = dir * (marker_radius(layer_count - 1) + br + 10.0 * px)
+	var side: Vector2 = dir.orthogonal() * 12.0 * px
+	var back: Vector2 = dir * 22.0 * px
+	draw_colored_polygon(PackedVector2Array([tip, tip + back + side, tip + back - side]),
+		Color(Palette.TEXT, 0.9 * surface_weight))
 
 
 ## M2.11: aim offset of the building anchored on `site` (0 when none).

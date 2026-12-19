@@ -17,14 +17,18 @@ signal activate_requested
 ## empty slot (free), or a re-aim of the selected tower (priced, between waves).
 signal aim_step_requested(direction: int)
 signal closed
+## Touch pass: ◀ ▶ in the header move the selection to the neighbouring slot
+## (-1 / +1), so a near miss is one thumb press away instead of a re-aim.
+signal slot_step_requested(direction: int)
 
-## One column keeps the menu as narrow as in M1, so the Build view still shows
-## the whole planet ring beside it; the list scrolls instead.
-const LIST_COLUMNS: int = 1
-const BUTTON_WIDTH: float = 230.0
-const BUTTON_HEIGHT: float = 60.0
+## Touch pass: buildings are finger-sized icon tiles (shape, cost) in a grid
+## that shows the whole roster at once; the previewed one is named in the info
+## line and on the Build button. The grid still scrolls if a roster outgrows it.
+const LIST_COLUMNS: int = 5
+const BUTTON_WIDTH: float = 74.0
+const BUTTON_HEIGHT: float = 76.0
 ## Height of the building list before it scrolls (canvas px of the 1280x720 base).
-const LIST_MAX_HEIGHT: float = 320.0
+const LIST_MAX_HEIGHT: float = 350.0
 
 var slot: int = -1
 ## Layer the menu is open for: 0 ground, 1 elevated (M2.1).
@@ -58,20 +62,36 @@ var _buttons: Dictionary[int, Button] = {}
 var _costs: Dictionary[int, float] = {}
 var _names: Dictionary[int, String] = {}
 var _stardust: float = 0.0
+## Touch pass: one line per building tile ("Railgun  120  (3 slots)") for the
+## info line, and the elevated-ring note shown above it.
+var _blurbs: Dictionary[int, String] = {}
+var _elevated_note: String = ""
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", UiKit.panel_style())
+	# Opaque: the menu covers the right-thumb buttons while it is open.
+	add_theme_stylebox_override(&"panel", UiKit.panel_style(Color(Palette.PANEL_BG, 1.0)))
 	visible = false
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override(&"separation", 8)
 	add_child(_box)
 	var head: HBoxContainer = HBoxContainer.new()
 	_box.add_child(head)
+	var prev: Button = UiKit.button("<", Vector2(64.0, 64.0), Color(0.20, 0.22, 0.34))
+	prev.name = "SlotPrev"
+	prev.pressed.connect(func() -> void: slot_step_requested.emit(-1))
+	head.add_child(prev)
 	_title = UiKit.label("Slot", 24)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.clip_text = true
+	_title.custom_minimum_size = Vector2(60.0, 0.0)
 	head.add_child(_title)
-	var close_button: Button = UiKit.button("X", Vector2(56.0, 56.0), Color(0.30, 0.16, 0.18))
+	var next: Button = UiKit.button(">", Vector2(64.0, 64.0), Color(0.20, 0.22, 0.34))
+	next.name = "SlotNext"
+	next.pressed.connect(func() -> void: slot_step_requested.emit(1))
+	head.add_child(next)
+	var close_button: Button = UiKit.button("X", Vector2(64.0, 64.0), Color(0.30, 0.16, 0.18))
 	close_button.name = "Close"
 	close_button.pressed.connect(close)
 	head.add_child(close_button)
@@ -93,7 +113,7 @@ func _init() -> void:
 	_aim_row.name = "AimRow"
 	_aim_row.visible = false
 	_aim_row.add_theme_constant_override(&"separation", 6)
-	_aim_left = UiKit.button("<", Vector2(56.0, 56.0), Color(0.20, 0.22, 0.34))
+	_aim_left = UiKit.button("<", Vector2(64.0, 64.0), Color(0.20, 0.22, 0.34))
 	_aim_left.name = "AimLeft"
 	_aim_left.pressed.connect(func() -> void: aim_step_requested.emit(-1))
 	_aim_row.add_child(_aim_left)
@@ -103,7 +123,7 @@ func _init() -> void:
 	_aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_aim_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_aim_row.add_child(_aim_label)
-	_aim_right = UiKit.button(">", Vector2(56.0, 56.0), Color(0.20, 0.22, 0.34))
+	_aim_right = UiKit.button(">", Vector2(64.0, 64.0), Color(0.20, 0.22, 0.34))
 	_aim_right.name = "AimRight"
 	_aim_right.pressed.connect(func() -> void: aim_step_requested.emit(1))
 	_aim_row.add_child(_aim_right)
@@ -113,8 +133,7 @@ func _init() -> void:
 	_build.pressed.connect(_on_build_pressed)
 	_box.add_child(_build)
 	# Keyboard path: W/Up (InputRouter); the key is named where there is a keyboard.
-	var phone: bool = OS.has_feature("mobile") or OS.has_feature("web_android") \
-		or OS.has_feature("web_ios")
+	var phone: bool = UiKit.touch_device()
 	var above_text: String = "Build above" if phone else "Build above (W)"
 	_above = UiKit.button(above_text, Vector2(150.0, 62.0), Color(0.14, 0.36, 0.42))
 	_above.name = "BuildAbove"
@@ -174,10 +193,9 @@ func open_empty(
 	slot = for_slot
 	layer = for_layer
 	_stardust = stardust
-	_title.text = ("Build above slot %d" if for_layer > 0 else "Build on slot %d") % for_slot
-	_info.text = "Tap to preview, tap again to build"
-	if for_layer > 0:
-		_info.text = "Elevated: %+d%% range\n%s" % [roundi(range_bonus * 100.0), _info.text]
+	_title.text = ("Above %d" if for_layer > 0 else "Slot %d") % for_slot
+	_elevated_note = "Elevated: %+d%% range" % roundi(range_bonus * 100.0) if for_layer > 0 else ""
+	_info.text = _elevated_note
 	_clear_list()
 	for def: Dictionary in defs:
 		# Def "layer": 0 ground only, 1 elevated only, 2 either (absent = ground).
@@ -186,27 +204,8 @@ func open_empty(
 			continue
 		var index: int = int(def.get("index", _buttons.size()))
 		var cost: float = float(def.get("cost", 0.0))
-		var label: String = "%s   %d" % [str(def.get("name", def.get("id", "?"))), roundi(cost)]
-		var footprint: int = int(def.get("footprint", 1))
-		if bool(def.get("siege", false)):  # M4.4: shells ignore enemies
-			label += "  (planets only)"
-		elif footprint > 1:
-			label += "  (%d slots)" % footprint
-		var b: Button = UiKit.button(label, Vector2(BUTTON_WIDTH, BUTTON_HEIGHT))
+		var b: Button = _tile(def, cost)
 		b.name = "Building%d" % index
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var icon: ShapeIcon = ShapeIcon.new(
-			Palette.shape_of(def.get("shape", 0)), Palette.color_of(def.get("color", Color.WHITE)), 34.0)
-		b.add_child(icon)
-		icon.anchor_left = 1.0
-		icon.anchor_right = 1.0
-		icon.anchor_top = 0.5
-		icon.anchor_bottom = 0.5
-		icon.offset_left = -48.0
-		icon.offset_right = -14.0
-		icon.offset_top = -17.0
-		icon.offset_bottom = 17.0
 		b.pressed.connect(_on_building_pressed.bind(index))
 		_list.add_child(b)
 		_buttons[index] = b
@@ -461,20 +460,80 @@ func _clear_list() -> void:
 	_buttons.clear()
 	_costs.clear()
 	_names.clear()
+	_blurbs.clear()
 
 
 func _set_preview(building: int) -> void:
 	previewed = building
+	if _list.visible and _buttons.has(building):
+		var lines: PackedStringArray = PackedStringArray()
+		if _elevated_note != "":
+			lines.append(_elevated_note)
+		lines.append(_blurbs.get(building, ""))
+		_info.text = "\n".join(lines)
 	preview_changed.emit(building)
 	_refresh()
+
+
+## Touch pass: one building tile: its shape big in the middle, its cost under
+## it, a corner badge for a footprint over one slot or a siege gun. The full
+## line (name, cost, footprint) is its tooltip and the info line on preview.
+func _tile(def: Dictionary, cost: float) -> Button:
+	var index: int = int(def.get("index", _buttons.size()))
+	var title: String = str(def.get("name", def.get("id", "?")))
+	var line: String = "%s   %d" % [title, roundi(cost)]
+	var badge: String = ""
+	var footprint: int = int(def.get("footprint", 1))
+	if bool(def.get("siege", false)):  # M4.4: shells ignore enemies
+		line += "  (planets only)"
+		badge = "P"
+	elif footprint > 1:
+		line += "  (%d slots)" % footprint
+		badge = "x%d" % footprint
+	_blurbs[index] = line
+	var b: Button = UiKit.button("", Vector2(BUTTON_WIDTH, BUTTON_HEIGHT))
+	b.tooltip_text = line
+	var icon: ShapeIcon = ShapeIcon.new(
+		Palette.shape_of(def.get("shape", 0)), Palette.color_of(def.get("color", Color.WHITE)), 40.0)
+	b.add_child(icon)
+	icon.anchor_left = 0.5
+	icon.anchor_right = 0.5
+	icon.offset_left = -20.0
+	icon.offset_right = 20.0
+	icon.offset_top = 6.0
+	icon.offset_bottom = 46.0
+	var price: Label = UiKit.label(str(roundi(cost)), 20)
+	price.name = "Cost"
+	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_child(price)
+	price.anchor_right = 1.0
+	price.anchor_top = 1.0
+	price.anchor_bottom = 1.0
+	price.offset_top = -30.0
+	price.offset_bottom = -4.0
+	if badge != "":
+		var tag: Label = UiKit.label(badge, 16, Palette.TEXT_DIM)
+		tag.name = "Badge"
+		b.add_child(tag)
+		tag.offset_left = 6.0
+		tag.offset_top = 2.0
+	return b
 
 
 func _refresh() -> void:
 	for index: int in _buttons:
 		var b: Button = _buttons[index]
 		var affordable: bool = can_afford(index)
-		b.add_theme_color_override(&"font_color", Palette.TEXT if affordable else Palette.THREAT)
+		var price: Label = b.get_node_or_null(^"Cost") as Label
+		if price != null:
+			price.add_theme_color_override(&"font_color", Palette.TEXT if affordable else Palette.THREAT)
 		b.modulate = Color.WHITE if index == previewed else Color(0.72, 0.72, 0.78)
+		# The previewed tile wears a bright frame, so a glance finds it.
+		for state: StringName in [&"normal", &"hover"]:
+			var frame: StyleBoxFlat = b.get_theme_stylebox(state) as StyleBoxFlat
+			if frame != null:
+				frame.border_color = Palette.TEXT if index == previewed else Color(1.0, 1.0, 1.0, 0.12)
+				frame.set_border_width_all(3 if index == previewed else 1)
 	if _build.visible:
 		var ok: bool = can_afford(previewed)
 		_build.disabled = not ok

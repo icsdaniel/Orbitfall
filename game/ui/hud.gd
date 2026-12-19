@@ -193,6 +193,9 @@ func setup(sim_node: Node, band_controller: BandController, input_router: InputR
 	ability_button.custom_minimum_size.x = 150.0
 	_pin(ability_button, 1.0, 1.0, Vector2(-66.0, -116.0), Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN)
 	ability_button.activate_requested.connect(ability_button.activate)
+	# Touch pass: the open build menu sits over the right-thumb buttons, so it
+	# must also take the touches there (later siblings get input first).
+	root.move_child(build_menu, -1)
 	skill_tree = SkillTreePanel.new()
 	skill_tree.sim = sim
 	_pin(skill_tree, 0.5, 0.5, Vector2.ZERO, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH)

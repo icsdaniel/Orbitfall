@@ -13,7 +13,7 @@ extends Node
 ##   mouse cursor when it is inside the arc, else along the barrel).
 ## Nothing fires without one of these inputs (no auto-fire, Q2).
 
-const TAP_PX: float = 30.0
+const TAP_PX: float = 48.0
 const ALTITUDE_STEP: float = 20.0
 
 var sim: Node

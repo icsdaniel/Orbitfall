@@ -41,7 +41,7 @@ func _init() -> void:
 	_columns = HBoxContainer.new()
 	_columns.add_theme_constant_override(&"separation", 14)
 	box.add_child(_columns)
-	var hint: Label = UiKit.label("Tap a node or press 1 / 2 / 3 to unlock the next node of a branch",
+	var hint: Label = UiKit.label("Tap a node" + UiKit.key_hint(" or press 1 / 2 / 3") + " to unlock the next node of a branch",
 		18, Palette.TEXT_DIM)
 	box.add_child(hint)
 
