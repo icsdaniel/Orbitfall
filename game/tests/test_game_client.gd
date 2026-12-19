@@ -110,6 +110,7 @@ func test_tap_building_shows_sell_and_sell_sends_sell_building() -> void:
 	assert_bool(menu.sell_button().visible).is_true()
 	assert_bool(menu.build_button().visible).is_false()
 	menu.sell_button().pressed.emit()
+	menu.sell_button().pressed.emit()  # touch pass: Sell asks for a second tap
 	assert_int(sim.calls_to(&"sell_building").size()).is_equal(1)
 	assert_int(sim.calls_to(&"sell_building")[0][0]).is_equal(12)
 	assert_int(sim.get_slot_buildings()[12]).is_equal(-1)

@@ -44,6 +44,11 @@ signal map_toggle_requested
 signal pull_changed(power: float, screen_pos: Vector2)
 signal pull_released(power: float)
 signal pull_cancelled
+## Touch pass: keyboard path of the pause button (P).
+signal pause_requested
+## Touch pass: a finger is down and still (may become a tap) at `screen_pos`;
+## `down` false once it lifts, moves into a drag or a second finger lands.
+signal press_changed(screen_pos: Vector2, down: bool)
 
 const PHASE_INTERMISSION: int = 0
 
@@ -202,7 +207,9 @@ func _touch_down(index: int, pos: Vector2) -> void:
 		_long_fired = false
 		_end_grab()
 		_pull_candidate = in_pull_zone(pos) and pull_enabled.is_valid() and bool(pull_enabled.call())
+		press_changed.emit(pos, true)
 	else:
+		press_changed.emit(pos, false)
 		# A second finger turns the gesture into a pinch.
 		_primary = -1
 		_end_grab()
@@ -224,6 +231,8 @@ func _touch_move(index: int, pos: Vector2) -> void:
 		return
 	var offset: Vector2 = pos - _start
 	if offset.length() > tap_max_px:
+		if not _moved:
+			press_changed.emit(pos, false)
 		_moved = true
 	if _moved and _pull_candidate:  # M5.2: a drag from the core pulls, never spins
 		pulling = true
@@ -253,6 +262,7 @@ func _touch_up(index: int, pos: Vector2) -> void:
 		return
 	_primary = -1
 	_end_grab()
+	press_changed.emit(pos, false)
 	if pulling:
 		_release_pull(pos)
 		return
@@ -305,6 +315,9 @@ func _key(key: InputEventKey) -> void:
 		KEY_M:
 			if key.pressed:
 				map_toggle_requested.emit()
+		KEY_P:
+			if key.pressed:
+				pause_requested.emit()
 
 
 ## M5.2: inside the core zone a press may start a slingshot pull.

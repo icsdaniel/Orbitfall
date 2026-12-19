@@ -162,7 +162,7 @@ static func options(defs: Array[Dictionary], light_mult: float = 2.0) -> Array[D
 	var out: Array[Dictionary] = []
 	for def: Dictionary in defs:
 		var lines: PackedStringArray = []
-		lines.append(str(def.get("description", "")))
+		lines.append(LoadoutPanel.pitch(str(def.get("description", ""))))
 		var duration: float = float(def.get("duration", 0.0))
 		for effect: Dictionary in def.get("effects", []):
 			lines.append(effect_text(effect, duration))

@@ -40,6 +40,9 @@ var surface_offset_px: float = 22.0
 var fade_width: float = 0.35
 var surface_time_scale: float = 0.75
 var normal_time_scale: float = 1.0
+## Touch pass: pause state (see paused()); time scale 0 while either is set.
+var user_paused: bool = false
+var auto_paused: bool = false
 var ease_seconds: float = 0.3
 var transition_seconds: float = 0.45
 ## A pinch must change the zoom by this factor to settle on the other view.
@@ -280,9 +283,17 @@ func update() -> void:
 	var wanted: float = normal_time_scale
 	if int(sim.get_phase()) == PHASE_WAVE and band == Band.SURFACE:
 		wanted = surface_time_scale
+	if paused():
+		wanted = 0.0  # touch pass: frozen at once, no ease
 	if not is_equal_approx(wanted, _sent_scale):
 		_sent_scale = wanted
-		sim.set_time_scale(wanted, ease_seconds)
+		sim.set_time_scale(wanted, 0.0 if paused() else ease_seconds)
+
+
+## Touch pass: the player's pause button, or a panel that pauses while open
+## (codex, skill tree), or the app in the background.
+func paused() -> bool:
+	return user_paused or auto_paused
 
 
 ## Forget what was sent (after new_run the sim is back at scale 1).

@@ -62,7 +62,7 @@ func _init() -> void:
 	head.add_child(_name)
 	_pips = UiKit.label("", 22, Palette.LIT)
 	head.add_child(_pips)
-	_lit = UiKit.label("", 18, Palette.LIT)
+	_lit = UiKit.label("", 20, Palette.LIT)
 	head.add_child(_lit)
 	_bar = ProgressBar.new()
 	_bar.show_percentage = false
@@ -89,10 +89,10 @@ func _init() -> void:
 	_altitude_value = UiKit.label("", 18)
 	_altitude_value.custom_minimum_size = Vector2(44.0, 0.0)
 	altitude_row.add_child(_altitude_value)
-	_orbit_stats = UiKit.label("", 16, Palette.TEXT_DIM)
+	_orbit_stats = UiKit.label("", 20, Palette.TEXT_DIM)
 	_orbit_stats.visible = false
 	box.add_child(_orbit_stats)
-	_hint = UiKit.label("", 16, Palette.TEXT_DIM)  # M5.2: how to pull
+	_hint = UiKit.label("", 20, Palette.TEXT_DIM)  # M5.2: how to pull
 	_hint.visible = false
 	box.add_child(_hint)
 	var row: HBoxContainer = HBoxContainer.new()

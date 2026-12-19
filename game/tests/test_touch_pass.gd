@@ -135,3 +135,171 @@ func test_open_build_menu_is_above_the_right_thumb_buttons() -> void:
 	var ability: Control = game.hud.ability_button
 	assert_object(menu.get_parent()).is_same(ability.get_parent())
 	assert_int(menu.get_index()).is_greater(ability.get_index())
+
+
+# --- touch pass, part 2 (review follow-ups) ---
+
+func _missile_game() -> Game:
+	var game: Game = auto_free(Game.new())
+	game.planet_picker_enabled = false
+	game.weapon_id = "target_missiles"
+	add_child(game)
+	game.sim.step_ticks(1)
+	game.sim.start_wave()
+	return game
+
+
+## Steps the wave until an enemy outside the Build view's slot band is in reach.
+func _enemy_off_the_ring(game: Game) -> Dictionary:
+	for k: int in 30 * 60:
+		game.sim.step_ticks(1)
+		game.planet_view.sync()
+		for e: Dictionary in game.marks.enemies():
+			var pos: Vector2 = e["pos"]
+			if pos.length() < game.marks.reach() - 60.0 \
+					and game._site_for_tap(game.world_to_screen(pos)) < 0 \
+					and not game.hud.is_point_over_ui(game.world_to_screen(pos)):
+				return e
+	return {}
+
+
+func test_build_view_tap_on_an_enemy_off_the_ring_marks_it() -> void:
+	var game: Game = _missile_game()
+	game.bands.snap_to(BandController.Band.SURFACE)
+	var enemy: Dictionary = _enemy_off_the_ring(game)
+	assert_bool(enemy.is_empty()).is_false()
+	game.sim.drain_events()
+	game._on_tapped(game.world_to_screen(enemy["pos"]))
+	game.sim.step_ticks(1)
+	assert_int(int(game.sim.get_weapon()["marks"])).is_equal(1)
+	assert_int(game.selected_slot).is_equal(-1)
+
+
+func test_quick_second_tap_after_a_mark_marks_again_and_keeps_the_view() -> void:
+	var game: Game = _missile_game()
+	game.bands.snap_to(BandController.Band.ORBIT)
+	var enemy: Dictionary = _enemy_off_the_ring(game)
+	assert_bool(enemy.is_empty()).is_false()
+	var at: Vector2 = game.world_to_screen(enemy["pos"])
+	game.input_router.advance(1.0)
+	tap(game.input_router, at)
+	game.input_router.advance(0.1)
+	tap(game.input_router, at + Vector2(4.0, 0.0))
+	assert_int(game.bands.band).is_equal(BandController.Band.ORBIT)
+	game.sim.step_ticks(1)
+	assert_int(int(game.sim.get_weapon()["marks"])).is_equal(2)
+
+
+func test_double_tap_on_empty_space_still_toggles_the_view() -> void:
+	var game: Game = _make_game()
+	var far: Vector2 = game.world_to_screen(Vector2(-game.planet_view.radius * 3.0, 0.0))
+	game.input_router.advance(1.0)
+	tap(game.input_router, far)
+	game.input_router.advance(0.1)
+	tap(game.input_router, far)
+	assert_int(game.bands.band).is_equal(BandController.Band.ORBIT)
+
+
+func test_watch_tap_near_a_tower_snaps_to_its_active() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	var cryo: int = -1
+	for def: Dictionary in sim.get_building_defs():
+		if str(def["id"]) == "cryo":
+			cryo = int(def["index"])
+	sim.place_building(4, cryo, 0.0, 0)
+	game.bands.snap_to(BandController.Band.ORBIT)
+	game.planet_view.view_zoom = game.camera.get_zoom_value()
+	game.planet_view.sync()
+	sim.clear_calls()
+	# A finger two slots off (a near miss at this zoom) still fires it.
+	game._on_tapped(game.site_screen_position(6))
+	assert_int(sim.calls_to(&"activate_building").size()).is_equal(1)
+	assert_int(sim.calls_to(&"activate_building")[0][0]).is_equal(4)
+	assert_int(game.bands.band).is_equal(BandController.Band.ORBIT)
+
+
+func test_ring_taps_favour_the_ground_and_a_second_tap_climbs() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	var view: PlanetView = game.planet_view
+	if view.layer_count < 2:
+		return
+	var at: int = view.slot_count / 2
+	sim.place_building(at, 0, 0.0)
+	view.sync()
+	# Halfway between the rings: still the ground.
+	var mid: float = 0.5 * (view.marker_radius(0) + view.marker_radius(1))
+	_tap_at(game, game.world_to_screen(Vector2.from_angle(view.slot_world_angle(at)) * mid))
+	assert_int(game.selected_layer).is_equal(0)
+	assert_int(game.selected_slot).is_equal(at)
+	# Tap the selected building again: up to the slot above, and back down.
+	_tap_at(game, game.slot_screen_position(at))
+	assert_int(game.selected_layer).is_equal(1)
+	assert_bool(game.hud.build_menu.find_child("GroundBelow", true, false).visible).is_true()
+	(game.hud.build_menu.find_child("GroundBelow", true, false) as Button).pressed.emit()
+	assert_int(game.selected_layer).is_equal(0)
+
+
+func test_sell_needs_a_second_tap() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	var at: int = game.planet_view.slot_count / 2
+	sim.place_building(at, 0, 0.0)
+	game.planet_view.sync()
+	_tap_at(game, game.slot_screen_position(at))
+	var menu: BuildMenu = game.hud.build_menu
+	sim.clear_calls()
+	menu.sell_button().pressed.emit()
+	assert_int(sim.calls_to(&"sell_building").size()).is_equal(0)
+	assert_bool(menu.sell_armed()).is_true()
+	assert_str(menu.sell_button().text).starts_with("Sell?")
+	menu.sell_button().pressed.emit()
+	assert_int(sim.calls_to(&"sell_building").size()).is_equal(1)
+
+
+func test_title_has_its_own_line_and_names_the_building() -> void:
+	var game: Game = _make_game()
+	var menu: BuildMenu = game.hud.build_menu
+	_tap_at(game, game.slot_screen_position(game.planet_view.slot_count / 2))
+	var title: Label = menu.find_child("Title", true, false) as Label
+	assert_str(title.text).is_equal("Empty slot")
+	assert_object(title.get_parent()).is_not_same(menu.find_child("SlotNext", true, false).get_parent())
+
+
+func test_pause_freezes_time_and_resumes() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	sim.start_wave()
+	game.bands.update()
+	game.hud.pause_button.pressed.emit()
+	assert_bool(game.bands.paused()).is_true()
+	assert_float(sim.get_time_scale()).is_equal(0.0)
+	assert_bool(game.hud.pause_banner.visible).is_true()
+	game.hud.pause_button.pressed.emit()
+	game.bands.update()
+	assert_bool(game.bands.paused()).is_false()
+	assert_float(sim.get_time_scale()).is_greater(0.0)
+
+
+func test_codex_pauses_the_wave_while_open() -> void:
+	var game: Game = _make_game()
+	var sim: MockSimServer = game.sim as MockSimServer
+	sim.start_wave()
+	game.hud.toggle_codex()
+	game._process(0.016)
+	game.bands.update()
+	assert_float(sim.get_time_scale()).is_equal(0.0)
+	game.hud.toggle_codex()
+	game._process(0.016)
+	game.bands.update()
+	assert_float(sim.get_time_scale()).is_greater(0.0)
+
+
+func test_press_lights_the_slot_under_the_finger() -> void:
+	var game: Game = _make_game()
+	var at: int = game.planet_view.slot_count / 2
+	game.input_router.handle_event(touch(0, game.slot_screen_position(at), true))
+	assert_int(game.planet_view.pressed_site).is_equal(at)
+	game.input_router.handle_event(touch(0, game.slot_screen_position(at), false))
+	assert_int(game.planet_view.pressed_site).is_equal(-1)

@@ -4,6 +4,10 @@ extends RefCounted
 ## placeholder widgets (touch targets >= 48 px).
 
 const MIN_TOUCH: float = 56.0
+## Touch pass: smallest font sizes for gameplay text on a phone (about 2 mm
+## and 2.3 mm tall at 720 px = 68 mm). Debug panels are exempt.
+const FONT_SECONDARY: int = 20
+const FONT_PRIMARY: int = 24
 
 ## Touch pass: set by `--touch` (screenshots, tests) to force the phone look.
 static var force_touch: bool = false

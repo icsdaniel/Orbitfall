@@ -300,7 +300,7 @@ func _row(icon: Control, title: String, text: String) -> Control:
 	var name_label: Label = UiKit.label(title, 22)
 	name_label.custom_minimum_size = Vector2(170.0, 0.0)
 	row.add_child(name_label)
-	var body: Label = UiKit.label(text, 16, Palette.TEXT_DIM)
+	var body: Label = UiKit.label(text, 20, Palette.TEXT_DIM)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(body)

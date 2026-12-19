@@ -68,7 +68,7 @@ func nudge_altitude(delta: float) -> void:
 
 ## A tap in the Watch / Map view. True when it was used to fire.
 func tap(screen_pos: Vector2) -> bool:
-	if not active() or game.bands.band == BandController.Band.SURFACE:
+	if not active():  # touch pass: Build view too (Game asks only outside the slot ring)
 		return false
 	var world: Vector2 = game.camera.screen_to_world(screen_pos)
 	var tol: float = TAP_PX * _world_per_px()

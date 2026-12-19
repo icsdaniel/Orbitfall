@@ -83,6 +83,10 @@ var _end_arg: String = ""
 var _screenshot_path: String = ""
 var _codex_arg: bool = false
 var _slot_pick_px: float = 44.0
+## Touch pass: whether the last tap acted (see _tap), and how far (screen px)
+## a Watch-view tap snaps to a tower with an active.
+var _last_tap_acted: bool = false
+const ACTIVE_SNAP_PX: float = 48.0
 ## Touch pass: Build-view taps pick a slot by angle from this share of the
 ## planet radius out to this many px past the outer ring.
 var _slot_pick_inner_frac: float = 0.45
@@ -192,6 +196,7 @@ func _ready() -> void:
 		_select_site(_select_arg)  # M2.1: a site, so slot + N selects the elevated ring
 	if _debug_arg or _stress_arg != "":
 		hud.set_debug_visible(true)
+		hud.debug_button.visible = true
 	if _skill_points_arg > 0 and sim.has_method(&"debug_grant_skill_points"):  # M5.1
 		sim.debug_grant_skill_points(_skill_points_arg)
 	_open_planet_picker()
@@ -213,6 +218,8 @@ func _process(delta: float) -> void:
 	sky_threats.surface_weight = bands.surface_weight
 	input_router.planet_centre = world_to_screen(Vector2.ZERO)
 	input_router.planet_radius_px = float(sim.get_planet_radius()) * zoom
+	# Touch pass: the codex and the skill tree pause the wave while open.
+	bands.auto_paused = hud.codex.visible or hud.skill_tree.visible
 	_handle_events()
 	_track_phase()
 	_refresh_upgrades()
@@ -536,6 +543,10 @@ func _build_scene() -> void:
 	hud.build_menu.aim_step_requested.connect(_on_aim_step_requested)  # M2.11
 	hud.build_menu.closed.connect(_on_menu_closed)
 	hud.build_menu.slot_step_requested.connect(step_selection)  # touch pass
+	hud.pause_toggle_requested.connect(toggle_pause)
+	input_router.pause_requested.connect(toggle_pause)
+	input_router.press_changed.connect(_on_press_changed)
+	hud.build_menu.layer_down_requested.connect(func() -> void: _on_layer_step_requested(-1))
 	actives = ActivesController.new(sim, planet_view, hud.quick_bar)  # M5.3
 	marks = MarkController.new(sim, self)  # M5.8: tap / Tab / T marking for Target Missiles
 	add_child(marks)
@@ -546,6 +557,8 @@ func _build_scene() -> void:
 
 
 func _start_run(new_seed: int) -> void:
+	if bands != null and bands.user_paused:  # touch pass: a new run starts unpaused
+		toggle_pause()
 	run_seed = new_seed
 	if _stress_arg != "" and sim.start_stress(_stress_arg, run_seed):  # M3.1
 		pass
@@ -825,46 +838,108 @@ func _on_ability_aim_requested() -> void:
 
 
 func _on_tapped(screen_pos: Vector2) -> void:
+	_last_tap_acted = _tap(screen_pos)
+
+
+## Handles one tap; true when it fired, marked, aimed or picked something (an
+## action a quick second tap may repeat), false when it only moved the view or
+## the selection.
+func _tap(screen_pos: Vector2) -> bool:
 	if hud.ability_button.armed:  # M5.5: a targeted ability fires at the tapped point
 		hud.ability_button.activate_at(camera.screen_to_world(screen_pos))
-		return
+		return true
 	if hud.weapon_hud.armed:  # M5.1: a free-aim weapon fires at the tapped bearing
 		hud.weapon_hud.fire_at(camera.screen_to_world(screen_pos).angle())
-		return
-	# Building happens in the Build view (BRIEF §4.1). In the Watch view a tap on
-	# or near the planet goes to the Build view; elsewhere it only deselects.
-	if marks.tap_enemy(screen_pos):  # M5.8: a tap on an enemy marks it (Watch and Map)
-		return
+		return true
+	if bands.band == BandController.Band.SURFACE:
+		# Building happens in the Build view (BRIEF §4.1): the slot ring has the
+		# first say; outside it, enemies are fair game for the weapon (touch pass).
+		_tap_switched_view = false
+		var site: int = _site_for_tap(screen_pos)
+		if site < 0 and (marks.tap_enemy(screen_pos) or orbital.tap(screen_pos)):
+			return true
+		_pick_site(site)
+		return false
+	# In the Watch view a tap on or near the planet goes to the Build view;
+	# elsewhere it only deselects.
+	if marks.tap_enemy(screen_pos):  # M5.8: a tap on an enemy marks it
+		return true
 	if orbital.tap(screen_pos):  # M5.9: a tap on an enemy or inside the gun's arc fires
-		return
+		return true
 	if bands.band == BandController.Band.MAP:  # M4.1: pick an enemy planet
 		clear_selection()
 		hud.map_overlay.selected_index = hud.map_overlay.planet_at(screen_pos)
-		if hud.map_overlay.selected_index < 0 and screen_pos.distance_to(world_to_screen(Vector2.ZERO)) \
+		if hud.map_overlay.selected_index >= 0:
+			return true
+		if screen_pos.distance_to(world_to_screen(Vector2.ZERO)) \
 				<= float(sim.get_planet_radius()) * camera.get_zoom_value() + _slot_pick_px:
 			bands.go_to(BandController.Band.SURFACE)
 			_tap_switched_view = true
-		elif hud.map_overlay.selected_index < 0:
-			marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
-		return
-	if bands.band != BandController.Band.SURFACE:
-		clear_selection()
-		if actives.tap_site(_site_at_screen(screen_pos)):  # M5.3: tap a tower to fire its active
+			return false
+		return marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
+	clear_selection()
+	# M5.3: tap a tower to fire its active; touch pass: the nearest such tower
+	# within reach of the finger, since the ring is tiny at this zoom.
+	if actives.tap_site(_active_site_near(screen_pos)):
+		return true
+	var marker: int = hud.edge_indicators.planet_marker_at(screen_pos)  # M4.1
+	if marker >= 0:
+		hud.map_overlay.selected_index = marker
+		bands.go_to(BandController.Band.MAP)
+		return false
+	var r: float = float(sim.get_planet_radius()) * camera.get_zoom_value()
+	if screen_pos.distance_to(world_to_screen(Vector2.ZERO)) <= r * 1.6 + _slot_pick_px:
+		bands.go_to(BandController.Band.SURFACE)
+		_tap_switched_view = true
+		return false
+	return marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
+
+
+## Touch pass: a Build-view tap on `site`. A tap on the building (or empty
+## slot) already selected switches rings: up to the elevated slot when it holds
+## a building or could, back down from it. Anything else selects `site`.
+func _pick_site(site: int) -> void:
+	if site >= 0 and selected_slot >= 0 and planet_view.layer_count > 1 \
+			and planet_view.site_layer(site) == selected_layer:
+		var current: int = planet_view.site_of(selected_slot, selected_layer)
+		var owner: int = planet_view.site_owner(current)
+		var same: bool = site == current or (owner >= 0 and planet_view.site_owner(site) == owner)
+		if same:
+			_on_layer_step_requested(-1 if selected_layer > 0 else 1)
 			return
-		var marker: int = hud.edge_indicators.planet_marker_at(screen_pos)  # M4.1
-		if marker >= 0:
-			hud.map_overlay.selected_index = marker
-			bands.go_to(BandController.Band.MAP)
-			return
-		var r: float = float(sim.get_planet_radius()) * camera.get_zoom_value()
-		if screen_pos.distance_to(world_to_screen(Vector2.ZERO)) <= r * 1.6 + _slot_pick_px:
-			bands.go_to(BandController.Band.SURFACE)
-			_tap_switched_view = true
-		else:
-			marks.tap_point(screen_pos)  # M5.8: empty sky: a point mark
-		return
-	_tap_switched_view = false
-	_select_site(_site_for_tap(screen_pos))
+	_select_site(site)
+
+
+## Touch pass: the acting part of a Watch / Map tap (mark or fire at an enemy,
+## fire a tower's active, pick an enemy planet), never a view move. True when
+## it acted.
+func _tap_action_only(screen_pos: Vector2) -> bool:
+	if marks.tap_enemy(screen_pos) or orbital.tap(screen_pos):
+		return true
+	if bands.band == BandController.Band.SURFACE:
+		return false
+	if bands.band == BandController.Band.MAP:
+		var planet: int = hud.map_overlay.planet_at(screen_pos)
+		if planet >= 0:
+			hud.map_overlay.selected_index = planet
+		return planet >= 0
+	return actives.tap_site(_active_site_near(screen_pos))
+
+
+## Touch pass: the anchor site of the tower with an active whose marker is
+## nearest `screen_pos` within ACTIVE_SNAP_PX, or -1.
+func _active_site_near(screen_pos: Vector2) -> int:
+	planet_view.sync()
+	var best: int = -1
+	var best_d: float = ACTIVE_SNAP_PX
+	for site: int in planet_view.site_buildings.size():
+		if planet_view.site_owner(site) != site or not actives.has_active(site):
+			continue
+		var d: float = screen_pos.distance_to(site_screen_position(site))
+		if d <= best_d:
+			best_d = d
+			best = site
+	return best
 
 
 func _on_long_pressed(screen_pos: Vector2) -> void:
@@ -875,13 +950,22 @@ func _on_long_pressed(screen_pos: Vector2) -> void:
 
 
 func _on_double_tapped(screen_pos: Vector2) -> void:
-	# Touch pass: two quick taps on the slot ring are two picks (a near miss
-	# and its correction), not a view toggle; double-tap elsewhere toggles.
+	# Touch pass: a quick second tap after one that acted (marked, fired,
+	# picked a planet) acts again, and two quick taps on the slot ring are two
+	# picks (a near miss and its correction). Only a double-tap on empty space
+	# toggles the view.
+	if _last_tap_acted and not _tap_switched_view:
+		_last_tap_acted = _tap(screen_pos)
+		return
 	if bands.band == BandController.Band.SURFACE and not _tap_switched_view:
 		var site: int = _site_for_tap(screen_pos)
 		if site >= 0:
-			_select_site(site)
+			_pick_site(site)
 			return
+	if not _tap_switched_view and _tap_action_only(screen_pos):
+		_last_tap_acted = true
+		return
+	_last_tap_acted = false
 	clear_selection()
 	if _tap_switched_view:
 		# The first tap already took the Watch view to Build.
@@ -932,7 +1016,10 @@ func _on_layer_step_requested(direction: int) -> void:
 	if selected_slot < 0 or not hud.build_menu.is_open():
 		return
 	if direction > 0 and selected_layer == 0:
-		_on_build_above_requested()
+		if planet_view.site_owner(planet_view.site_of(selected_slot, 1)) >= 0:
+			_select_slot(selected_slot, 1)  # the building that stands above
+		else:
+			_on_build_above_requested()
 	elif direction < 0 and selected_layer > 0:
 		_select_slot(selected_slot, 0)
 
@@ -1103,6 +1190,32 @@ func step_selection(direction: int) -> void:
 			and planet_view.site_owner(slot) < 0:
 		layer = 0
 	_select_slot(slot, layer)
+
+
+## Touch pass: lights the slot under a still finger in the Build view, so the
+## player sees what lifting will pick.
+func _on_press_changed(screen_pos: Vector2, down: bool) -> void:
+	var site: int = -1
+	if down and bands.band == BandController.Band.SURFACE:
+		site = _site_for_tap(screen_pos)
+	if site != planet_view.pressed_site:
+		planet_view.pressed_site = site
+		planet_view.queue_redraw()
+
+
+## Touch pass: the pause button. Pausing freezes the sim (time scale 0);
+## the HUD and camera stay live, so the player can look and plan.
+func toggle_pause() -> void:
+	bands.user_paused = not bands.user_paused
+	hud.set_paused(bands.user_paused)
+	bands.update()
+
+
+## Touch pass: the app left the screen (phone call, home button): pause.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if bands != null and not bands.user_paused and _phase == PHASE_WAVE:
+			toggle_pause()
 
 
 func _on_menu_closed() -> void:

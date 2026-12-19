@@ -20,6 +20,11 @@ signal closed
 ## Touch pass: ◀ ▶ in the header move the selection to the neighbouring slot
 ## (-1 / +1), so a near miss is one thumb press away instead of a re-aim.
 signal slot_step_requested(direction: int)
+## Touch pass: from an elevated site back to the ground slot under it.
+signal layer_down_requested
+
+## Touch pass: Sell asks for a second tap within this many seconds.
+const SELL_CONFIRM_SECONDS: float = 2.5
 
 ## Touch pass: buildings are finger-sized icon tiles (shape, cost) in a grid
 ## that shows the whole roster at once; the previewed one is named in the info
@@ -54,6 +59,10 @@ var _aim_left: Button
 var _aim_right: Button
 var _aim_label: Label
 var _sell: Button
+var _below: Button
+## Touch pass: ticks (ms) when Sell was first tapped, 0 when not armed.
+var _sell_armed_at: int = 0
+var _sell_text: String = "Sell"
 var _above: Button
 ## M2.2: upgrade paths of a built tower (Build view only).
 var upgrades: UpgradePanel
@@ -75,27 +84,31 @@ func _init() -> void:
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override(&"separation", 8)
 	add_child(_box)
+	# Touch pass: < > X on one row, the title on its own full-width line.
 	var head: HBoxContainer = HBoxContainer.new()
+	head.add_theme_constant_override(&"separation", 8)
 	_box.add_child(head)
 	var prev: Button = UiKit.button("<", Vector2(64.0, 64.0), Color(0.20, 0.22, 0.34))
 	prev.name = "SlotPrev"
 	prev.pressed.connect(func() -> void: slot_step_requested.emit(-1))
 	head.add_child(prev)
-	_title = UiKit.label("Slot", 24)
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.clip_text = true
-	_title.custom_minimum_size = Vector2(60.0, 0.0)
-	head.add_child(_title)
 	var next: Button = UiKit.button(">", Vector2(64.0, 64.0), Color(0.20, 0.22, 0.34))
 	next.name = "SlotNext"
 	next.pressed.connect(func() -> void: slot_step_requested.emit(1))
 	head.add_child(next)
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(spacer)
 	var close_button: Button = UiKit.button("X", Vector2(64.0, 64.0), Color(0.30, 0.16, 0.18))
 	close_button.name = "Close"
 	close_button.pressed.connect(close)
 	head.add_child(close_button)
-	_info = UiKit.label("", 18, Palette.TEXT_DIM)
+	_title = UiKit.label("Slot", 26)
+	_title.name = "Title"
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_box.add_child(_title)
+	_info = UiKit.label("", 20, Palette.TEXT_DIM)
 	_box.add_child(_info)
 	_scroll = ScrollContainer.new()
 	_scroll.name = "BuildingScroll"
@@ -117,7 +130,7 @@ func _init() -> void:
 	_aim_left.name = "AimLeft"
 	_aim_left.pressed.connect(func() -> void: aim_step_requested.emit(-1))
 	_aim_row.add_child(_aim_left)
-	_aim_label = UiKit.label("Aim 0°", 18)
+	_aim_label = UiKit.label("Aim 0°", 20)
 	_aim_label.name = "AimLabel"
 	_aim_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -160,6 +173,12 @@ func _init() -> void:
 	actions.name = "Actions"
 	actions.add_theme_constant_override(&"separation", 8)
 	actions.add_child(_above)
+	_below = UiKit.button("Ground below", Vector2(150.0, 62.0), Color(0.14, 0.36, 0.42))
+	_below.name = "GroundBelow"
+	_below.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_below.visible = false
+	_below.pressed.connect(func() -> void: layer_down_requested.emit())
+	actions.add_child(_below)
 	actions.add_child(_sell)
 	_box.add_child(actions)
 
@@ -193,7 +212,7 @@ func open_empty(
 	slot = for_slot
 	layer = for_layer
 	_stardust = stardust
-	_title.text = ("Above %d" if for_layer > 0 else "Slot %d") % for_slot
+	_title.text = "Empty slot, raised" if for_layer > 0 else "Empty slot"
 	_elevated_note = "Elevated: %+d%% range" % roundi(range_bonus * 100.0) if for_layer > 0 else ""
 	_info.text = _elevated_note
 	_clear_list()
@@ -218,6 +237,8 @@ func open_empty(
 	_aim_row.visible = false  # M2.11: Game shows it for aim-mounted buildings
 	_active.visible = false
 	_sell.visible = false
+	_below.visible = for_layer > 0
+	_disarm_sell()
 	_above.visible = false
 	upgrades.visible = false
 	visible = true
@@ -274,7 +295,9 @@ func open_building(
 	_sell.disabled = false
 	_sell.modulate = Color(1.0, 1.0, 1.0, 0.55) if carrying else Color.WHITE
 	_above.visible = bool(extra.get("can_build_above", false))
-	_sell.text = "Sell"
+	_below.visible = layer > 0
+	_disarm_sell()
+	_set_sell_text("Sell")
 	upgrades.show_upgrades({})
 	upgrades.visible = false
 	visible = true
@@ -290,7 +313,7 @@ func show_upgrades(info: Dictionary, build_view: bool) -> void:
 	upgrades.show_upgrades(info)
 	upgrades.visible = build_view and not info.is_empty()
 	if info.has("sell_refund"):
-		_sell.text = "Sell  +%d" % floori(float(info["sell_refund"]))
+		_set_sell_text("Sell  +%d" % floori(float(info["sell_refund"])))
 	refit()
 
 
@@ -318,6 +341,7 @@ func close() -> void:
 	if not visible:
 		return
 	visible = false
+	_disarm_sell()
 	slot = -1
 	previewed = -1
 	closed.emit()
@@ -557,8 +581,39 @@ func _on_build_pressed() -> void:
 		build_requested.emit(previewed)
 
 
+## Touch pass: the first tap arms Sell ("Sell? +35"), a second one within
+## SELL_CONFIRM_SECONDS sells; the button sits where Build was, so a repeated
+## tap never sells by accident.
 func _on_sell_pressed() -> void:
-	sell_requested.emit()
+	var now: int = Time.get_ticks_msec()
+	if _sell_armed_at > 0 and now - _sell_armed_at <= int(SELL_CONFIRM_SECONDS * 1000.0):
+		_disarm_sell()
+		sell_requested.emit()
+		return
+	_sell_armed_at = maxi(now, 1)
+	_sell.text = _sell_text.replace("Sell", "Sell?")
+
+
+func sell_armed() -> bool:
+	return _sell_armed_at > 0
+
+
+func _set_sell_text(text: String) -> void:
+	_sell_text = text
+	if _sell_armed_at == 0:
+		_sell.text = text
+	else:
+		_sell.text = text.replace("Sell", "Sell?")
+
+
+func _disarm_sell() -> void:
+	_sell_armed_at = 0
+	_sell.text = _sell_text
+
+
+func _process(_delta: float) -> void:
+	if _sell_armed_at > 0 and Time.get_ticks_msec() - _sell_armed_at > int(SELL_CONFIRM_SECONDS * 1000.0):
+		_disarm_sell()
 
 
 func _on_above_pressed() -> void:

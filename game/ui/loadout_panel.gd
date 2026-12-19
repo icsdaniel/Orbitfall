@@ -183,22 +183,30 @@ func confirm() -> void:
 	confirmed.emit(choices)
 
 
+## Touch pass: the first sentence of a description, so a card reads at a
+## glance on a phone (the codex keeps the long form).
+static func pitch(text: String) -> String:
+	var cut: int = text.find(". ")
+	return text.substr(0, cut + 1) if cut >= 0 else text
+
+
 ## Option cards for SimServer.get_weapon_defs(): name, aim and stats as text.
 static func weapon_options(defs: Array[Dictionary], light_mult: float = 2.0) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for def: Dictionary in defs:
 		var stats: Dictionary = def.get("stats", {})
 		var lines: PackedStringArray = []
-		lines.append(str(def.get("description", "")))
+		lines.append(pitch(str(def.get("description", ""))))
 		lines.append("Aim: %s" % ("turn the planet" if str(def.get("aim", "")) == "mount" else "tap a target"))
-		lines.append("Damage %s %s" % [WeaponHud.num(float(stats.get("damage", 0.0))), str(def.get("damage_type", ""))])
-		lines.append("%d charge%s, %ss reload" % [int(stats.get("charges", 1)),
-			"" if int(stats.get("charges", 1)) == 1 else "s", WeaponHud.num(float(stats.get("cooldown", 0.0)))])
-		var extra: String = "Range %s" % WeaponHud.num(float(stats.get("range", 0.0)))
+		# Touch pass: four short lines, so no card clips at phone size.
+		var hit: String = "Damage %s %s, range %s" % [WeaponHud.num(float(stats.get("damage", 0.0))),
+			str(def.get("damage_type", "")), WeaponHud.num(float(stats.get("range", 0.0)))]
 		if float(stats.get("splash", 0.0)) > 0.0:
-			extra += ", splash %s" % WeaponHud.num(float(stats.get("splash", 0.0)))
-		lines.append(extra)
-		lines.append("Reloads %sx faster in sunlight" % WeaponHud.num(light_mult))
+			hit += ", splash %s" % WeaponHud.num(float(stats.get("splash", 0.0)))
+		lines.append(hit)
+		lines.append("%d charge%s, %ss reload (x%s in sun)" % [int(stats.get("charges", 1)),
+			"" if int(stats.get("charges", 1)) == 1 else "s", WeaponHud.num(float(stats.get("cooldown", 0.0))),
+			WeaponHud.num(light_mult)])
 		out.append({"id": str(def.get("id", "")), "name": str(def.get("name", "")), "lines": lines,
 			"color": Palette.NAMED.get(str(def.get("color", "")), Palette.TEXT)})
 	return out
@@ -265,13 +273,13 @@ func _make_card(section: int, index: int, option: Dictionary) -> Button:
 	box.add_theme_constant_override(&"separation", 4)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(box)
-	var head: Label = UiKit.label("%d  %s" % [index + 1, str(option.get("name", "?"))], 28,
+	var head: Label = UiKit.label(UiKit.key_hint("%d  " % (index + 1)) + str(option.get("name", "?")), 28,
 		option.get("color", Palette.TEXT))
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(head)
 	var lines: PackedStringArray = option.get("lines", PackedStringArray())
 	for i: int in lines.size():
-		var l: Label = UiKit.label(lines[i], 18 if i > 0 else 17, Palette.TEXT if i > 0 else Palette.TEXT_DIM)
+		var l: Label = UiKit.label(lines[i], 20, Palette.TEXT if i > 0 else Palette.TEXT_DIM)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size = Vector2(CARD_SIZE.x - 28.0, 0.0)
 		box.add_child(l)

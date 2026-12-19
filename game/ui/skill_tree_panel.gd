@@ -5,7 +5,7 @@ extends PanelContainer
 ## cost, state (UNLOCKED / next / locked) and its stat change as text, e.g.
 ## "Damage 8 > 10" (no hover-only info). Tap a node (or press 1 / 2 / 3 for
 ## the next node of that branch) to unlock it; K, Escape or CLOSE closes.
-## It does not pause the sim.
+## Touch pass: the wave pauses while it is open (Game sets BandController.auto_paused).
 
 signal unlock_requested(branch: int, node: int)
 
@@ -124,7 +124,7 @@ func _node_button(entry: Dictionary) -> Button:
 		Palette.GOOD if unlocked else Palette.TEXT))
 	var changes: Array = entry.get("changes", [])
 	for change: Dictionary in changes:
-		box.add_child(UiKit.label(WeaponHud.change_text(change), 18, Palette.LIT if not unlocked else Palette.TEXT_DIM))
+		box.add_child(UiKit.label(WeaponHud.change_text(change), 20, Palette.LIT if not unlocked else Palette.TEXT_DIM))
 	b.pressed.connect(func() -> void:
 		unlock_requested.emit(int(entry.get("branch", 0)), int(entry.get("node", 0))))
 	return b
