@@ -1,0 +1,11 @@
+{
+  "version": "latest",
+  "kind": "latest",
+  "commit": "52a68b87077c6be1f299c5353c6944083c19e92c",
+  "commit_short": "52a68b8",
+  "ref": "main",
+  "pr": 0,
+  "target": "template_release",
+  "date": "2026-12-19T14:59:32Z",
+  "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/50501934870"
+}

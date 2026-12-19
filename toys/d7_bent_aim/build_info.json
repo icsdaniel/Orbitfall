@@ -1,0 +1,11 @@
+{
+  "version": "toy-d7_bent_aim",
+  "kind": "toy",
+  "commit": "f63a7f923a44cedf2372886d551ec3af64ac411c",
+  "commit_short": "f63a7f9",
+  "ref": "claude/project-thread-qd22z4",
+  "pr": 0,
+  "target": "template_release",
+  "date": "2026-12-19T14:33:33Z",
+  "run_url": "https://github.com/icsdaniel/Orbitfall/actions/runs/50499376587"
+}
